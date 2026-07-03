@@ -1,0 +1,1142 @@
+<!--
+CHANGELOG:
+v1.0.6 - 2026-07-03 11:34:00 - Fix - Quest Descriptions: Swapped empty q.Description lookup with q.Rubrics list criteria parsing (omitting point scores).
+v1.0.5 - 2026-07-03 11:31:00 - Fix - Spinner Layering: Increased loading spinner z-index to z-[60] to overlay link-another modals correctly.
+v1.0.4 - 2026-07-03 11:29:00 - Fix - User Experience Adjustments: Hid student rank and job, and updated all references of "Architect" to "teacher".
+v1.0.3 - 2026-07-03 11:24:00 - Fix - Section Key Case Sensitivity: Resolved lookup failure by matching systemData.hunters keys case-insensitively.
+v1.0.2 - 2026-07-03 11:20:00 - Fix - Smart Learner Lookup: Implemented case-insensitive token-matching for finding and link-normalizing student Learners.
+-->
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Periscope | Parent Portal</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Chart.js for radar chart -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@700&family=Inter:wght@400;600;800&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #020617;
+            background-size: cover;
+            background-position: center;
+            background-attachment: fixed;
+        }
+
+        .cinzel {
+            font-family: 'Cinzel', serif;
+        }
+
+        /* Glassmorphism panels */
+        .glass-panel {
+            background: rgba(15, 23, 42, 0.65);
+            backdrop-filter: blur(12px);
+            border: 1px solid rgba(59, 130, 246, 0.15);
+            box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.5);
+        }
+
+        .glass-panel:hover {
+            border-color: rgba(59, 130, 246, 0.3);
+            box-shadow: 0 0 20px rgba(59, 130, 246, 0.1);
+        }
+
+        /* Spinner for loading state */
+        .loader {
+            border-top-color: #3b82f6;
+            animation: spinner 1.5s linear infinite;
+        }
+
+        @keyframes spinner {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+
+        .chart-container {
+            position: relative;
+            margin: auto;
+            height: 250px;
+            width: 250px;
+        }
+
+        /* Modal transitions */
+        .animate-fade-in {
+            animation: fadeIn 0.25s ease-out forwards;
+        }
+
+        @keyframes fadeIn {
+            from { opacity: 0; transform: scale(0.95); }
+            to { opacity: 1; transform: scale(1); }
+        }
+    </style>
+</head>
+
+<body class="min-h-screen text-slate-100 flex flex-col justify-between">
+
+    <!-- Top Navigation Header -->
+    <header class="bg-slate-950/80 border-b border-slate-800 p-4 sticky top-0 z-50 backdrop-blur-md shadow-md">
+        <div class="max-w-md mx-auto flex justify-between items-center">
+            <div class="flex items-center gap-2">
+                <span class="text-blue-500 text-xl font-bold tracking-wider">📡</span>
+                <h1 class="text-lg font-black text-white tracking-widest cinzel">PERISCOPE</h1>
+            </div>
+            <div id="logout-btn-container" class="hidden">
+                <button onclick="logoutParent()" class="text-xs font-bold text-red-400 hover:text-red-300 bg-red-950/30 hover:bg-red-900/20 border border-red-500/20 px-3 py-1.5 rounded transition-all">
+                    Sign Out
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Content Area -->
+    <main class="flex-grow w-full max-w-md mx-auto p-4 flex flex-col justify-start gap-6 relative">
+
+        <!-- LOADING SPINNER OVERLAY -->
+        <div id="loading-spinner" class="fixed inset-0 bg-slate-950/90 z-[60] flex flex-col items-center justify-center hidden">
+            <div class="loader ease-linear rounded-full border-4 border-t-4 border-slate-700 h-10 w-10 mb-4"></div>
+            <p id="loading-message" class="text-sm font-mono text-blue-400 tracking-wider">Synchronizing System Data...</p>
+        </div>
+
+        <!-- AUTHENTICATION CONTAINER (Login / Register) -->
+        <div id="auth-container" class="glass-panel rounded-xl p-6 space-y-6">
+            <!-- Tabs to toggle login and register -->
+            <div class="flex border-b border-slate-800 pb-2">
+                <button onclick="toggleAuthMode('login')" id="auth-tab-login" class="flex-1 text-center font-bold text-sm tracking-wider uppercase text-blue-400 border-b-2 border-blue-500 pb-2 transition-all">
+                    Login
+                </button>
+                <button onclick="toggleAuthMode('register')" id="auth-tab-register" class="flex-1 text-center font-bold text-sm tracking-wider uppercase text-slate-400 pb-2 transition-all">
+                    Register
+                </button>
+            </div>
+
+            <!-- LOGIN VIEW -->
+            <form id="login-form" onsubmit="handleLoginSubmit(event)" class="space-y-4">
+                <p class="text-xs text-slate-400">Log in with your registered parent credentials. Your Last Name serves as your password.</p>
+                <div>
+                    <label class="block text-[10px] text-slate-400 uppercase tracking-widest font-bold mb-1">First Name</label>
+                    <input type="text" id="login-parent-first-name" placeholder="Enter First Name" required class="w-full bg-slate-900/80 border border-slate-700 rounded p-2.5 text-sm text-white focus:outline-none focus:border-blue-500 font-semibold">
+                </div>
+                <div>
+                    <label class="block text-[10px] text-slate-400 uppercase tracking-widest font-bold mb-1">Last Name (Password)</label>
+                    <input type="password" id="login-parent-last-name" placeholder="Enter Last Name" required class="w-full bg-slate-900/80 border border-slate-700 rounded p-2.5 text-sm text-white focus:outline-none focus:border-blue-500 font-semibold">
+                </div>
+                <button type="submit" class="w-full bg-blue-700 hover:bg-blue-600 text-white font-bold py-3 rounded text-xs uppercase tracking-wider transition-all shadow-md mt-2">
+                    Access Portal
+                </button>
+            </form>
+
+            <!-- REGISTER VIEW -->
+            <form id="register-form" onsubmit="handleRegisterSubmit(event)" class="space-y-4 hidden">
+                <p class="text-xs text-slate-400">Request pairing links with a student Learner. A parent can register up to 3 Learners.</p>
+                
+                <div class="border-b border-slate-800 pb-3">
+                    <span class="text-xs font-bold text-blue-400 uppercase tracking-wider">Parent Information</span>
+                </div>
+                <div class="grid grid-cols-2 gap-2">
+                    <div>
+                        <label class="block text-[10px] text-slate-400 uppercase tracking-widest font-bold mb-1">First Name</label>
+                        <input type="text" id="reg-parent-first-name" placeholder="First Name" required class="w-full bg-slate-900/80 border border-slate-700 rounded p-2.5 text-sm text-white focus:outline-none focus:border-blue-500 font-semibold">
+                    </div>
+                    <div>
+                        <label class="block text-[10px] text-slate-400 uppercase tracking-widest font-bold mb-1">Last Name</label>
+                        <input type="text" id="reg-parent-last-name" placeholder="Last Name" required class="w-full bg-slate-900/80 border border-slate-700 rounded p-2.5 text-sm text-white focus:outline-none focus:border-blue-500 font-semibold">
+                    </div>
+                </div>
+
+                <div class="border-b border-slate-800 pt-2 pb-3">
+                    <span class="text-xs font-bold text-blue-400 uppercase tracking-wider">Learner (Student) Details</span>
+                </div>
+                <div class="grid grid-cols-2 gap-2">
+                    <div>
+                        <label class="block text-[10px] text-slate-400 uppercase tracking-widest font-bold mb-1">First Name</label>
+                        <input type="text" id="reg-student-first-name" placeholder="First Name" required class="w-full bg-slate-900/80 border border-slate-700 rounded p-2.5 text-sm text-white focus:outline-none focus:border-blue-500 font-semibold">
+                    </div>
+                    <div>
+                        <label class="block text-[10px] text-slate-400 uppercase tracking-widest font-bold mb-1">Last Name</label>
+                        <input type="text" id="reg-student-last-name" placeholder="Last Name" required class="w-full bg-slate-900/80 border border-slate-700 rounded p-2.5 text-sm text-white focus:outline-none focus:border-blue-500 font-semibold">
+                    </div>
+                </div>
+                <div>
+                    <label class="block text-[10px] text-slate-400 uppercase tracking-widest font-bold mb-1">Guild / Section</label>
+                    <input type="text" id="reg-student-section" placeholder="e.g. Guild-A or Section-B" required class="w-full bg-slate-900/80 border border-slate-700 rounded p-2.5 text-sm text-white focus:outline-none focus:border-blue-500 font-semibold">
+                </div>
+
+                <button type="submit" class="w-full bg-blue-700 hover:bg-blue-600 text-white font-bold py-3 rounded text-xs uppercase tracking-wider transition-all shadow-md mt-2">
+                    Verify & Submit Request
+                </button>
+            </form>
+
+            <div id="feedback-alert" class="hidden p-3 rounded text-xs text-center border font-semibold"></div>
+        </div>
+
+        <!-- PENDING SCREEN VIEW -->
+        <div id="pending-container" class="glass-panel rounded-xl p-6 text-center space-y-4 hidden">
+            <span class="text-4xl">⏳</span>
+            <h2 class="text-lg font-bold text-yellow-400 cinzel">Pairing Approval Pending</h2>
+            <p class="text-sm text-slate-300">Your pairing request has been submitted to the teacher.</p>
+            <p class="text-xs text-slate-500">Access to learner data will be active immediately once approved.</p>
+            <button onclick="checkDatabaseStatus()" class="w-full bg-slate-800 hover:bg-slate-700 border border-slate-600 py-2.5 text-xs rounded uppercase font-bold tracking-wider transition-all mt-4">
+                Refresh Status
+            </button>
+        </div>
+
+        <!-- MAIN DASHBOARD VIEW -->
+        <div id="dashboard-container" class="space-y-6 hidden">
+
+            <!-- Learner Profile Switcher and Details Header -->
+            <div class="glass-panel rounded-xl p-4 flex flex-col gap-4">
+                <div class="flex justify-between items-center">
+                    <span class="text-xs text-slate-400 uppercase font-bold tracking-widest">Active Learner</span>
+                    <select id="learner-selector" onchange="switchLearner(this.value)" class="bg-slate-900 border border-slate-700 rounded p-1.5 text-xs text-blue-400 font-bold focus:outline-none">
+                        <!-- Options injected dynamically -->
+                    </select>
+                </div>
+                
+                <!-- Learner Info Card -->
+                <div class="flex items-center gap-4 border-t border-slate-800/80 pt-4">
+                    <div id="learner-avatar" class="w-16 h-16 rounded-full bg-slate-950 border-2 border-blue-500/40 flex items-center justify-center text-xl font-bold cinzel text-blue-400 overflow-hidden">
+                        L
+                    </div>
+                    <div class="flex-grow">
+                        <h2 id="learner-name" class="text-lg font-bold text-white tracking-wide">--</h2>
+                        <div class="flex items-center gap-2 mt-0.5">
+                            <span id="learner-rank" class="hidden">E-RANK</span>
+                            <span id="learner-section" class="text-[10px] text-slate-400 font-bold uppercase tracking-widest">--</span>
+                        </div>
+                        <p id="learner-job" class="hidden">Job: --</p>
+                    </div>
+                </div>
+
+                <!-- Add another student request -->
+                <div id="link-another-container" class="border-t border-slate-800/80 pt-3 flex justify-end">
+                    <button onclick="showLinkAnotherForm()" class="text-[10px] font-bold text-blue-400 hover:text-blue-300 flex items-center gap-1">
+                        + Link Another Learner
+                    </button>
+                </div>
+            </div>
+
+            <!-- KSW RADAR TRIANGLE CHART CARD -->
+            <div class="glass-panel rounded-xl p-6 flex flex-col items-center">
+                <div class="w-full flex justify-between items-center mb-4 border-b border-slate-800 pb-2">
+                    <h3 class="text-xs font-black uppercase text-slate-400 tracking-widest">KSW Performance Balanced Matrix</h3>
+                    <span class="text-[10px] text-blue-500 font-bold tracking-wider font-mono">Radar View</span>
+                </div>
+                <!-- Radar canvas -->
+                <div class="chart-container">
+                    <canvas id="ksw-chart"></canvas>
+                </div>
+                <div class="w-full grid grid-cols-3 gap-2 mt-4 pt-2 border-t border-slate-800/60 text-center">
+                    <div class="text-[9px] font-bold text-blue-400">Written Works</div>
+                    <div class="text-[9px] font-bold text-red-400">Performance Task</div>
+                    <div class="text-[9px] font-bold text-yellow-400">Summative/Term Exam</div>
+                </div>
+            </div>
+
+            <!-- ABSENCE REPORT CARD -->
+            <div class="glass-panel rounded-xl p-5">
+                <div class="flex justify-between items-center mb-4 border-b border-slate-800 pb-2">
+                    <h3 class="text-xs font-black uppercase text-slate-400 tracking-widest">Learner Absence Log</h3>
+                    <span id="absence-count-badge" class="bg-red-950/40 text-red-400 border border-red-900 text-[10px] px-2 py-0.5 rounded font-black font-mono">0 Logged</span>
+                </div>
+                <div id="absence-list" class="space-y-2 max-h-36 overflow-y-auto">
+                    <!-- Absence items injected dynamically -->
+                </div>
+            </div>
+
+            <!-- QUEST WORK STATUS TRACKER -->
+            <div class="space-y-4">
+                <div class="flex border-b border-slate-800 pb-1">
+                    <button onclick="switchQuestTab('active')" id="quest-tab-active" class="flex-1 text-center font-bold text-xs tracking-wider uppercase text-blue-400 border-b-2 border-blue-500 pb-2 transition-all">
+                        Active Quests
+                    </button>
+                    <button onclick="switchQuestTab('completed')" id="quest-tab-completed" class="flex-1 text-center font-bold text-xs tracking-wider uppercase text-slate-400 pb-2 transition-all">
+                        Completed Quests
+                    </button>
+                </div>
+
+                <!-- Quest rows wrapper -->
+                <div id="quest-list-wrapper" class="space-y-2 max-h-[350px] overflow-y-auto pr-1">
+                    <!-- Quests injected dynamically -->
+                </div>
+            </div>
+
+        </div>
+
+    </main>
+
+    <!-- Footer -->
+    <footer class="bg-slate-950 border-t border-slate-800 p-4 mt-8">
+        <div class="max-w-md mx-auto text-center space-y-1">
+            <p class="text-[10px] text-slate-500 font-mono">System Status: Online</p>
+            <p class="text-[9px] text-slate-600 font-medium">Periscope Portal v1.0.1 &copy; 2026. All rights reserved.</p>
+        </div>
+    </footer>
+
+    <!-- CONFIRM LEARNER MODAL -->
+    <div id="confirm-learner-modal" class="fixed inset-0 bg-black/85 hidden items-center justify-center z-50 backdrop-blur-sm p-4">
+        <div class="glass-panel w-full max-w-sm rounded-xl p-6 space-y-6 text-center animate-fade-in">
+            <div class="space-y-2">
+                <span class="text-3xl">🔍</span>
+                <h3 class="text-xs font-bold text-slate-400 uppercase tracking-widest">Learner Found</h3>
+                <h2 class="text-xl font-bold text-white cinzel tracking-wide">Confirm Learner Link</h2>
+            </div>
+            
+            <!-- Matched Learner Detail Card -->
+            <div class="bg-slate-900/80 border border-blue-500/20 rounded-lg p-4 flex items-center gap-4 text-left">
+                <div id="confirm-learner-avatar" class="w-12 h-12 rounded-full bg-slate-950 border border-blue-500/30 flex items-center justify-center text-lg font-bold cinzel text-blue-400 overflow-hidden">
+                    L
+                </div>
+                <div class="flex-grow">
+                    <h4 id="confirm-learner-name" class="text-sm font-bold text-white tracking-wide">Sung Jin-Woo</h4>
+                    <div class="flex gap-2 mt-0.5">
+                        <span id="confirm-learner-rank" class="hidden">E-RANK</span>
+                        <span id="confirm-learner-section" class="text-[9px] font-bold text-slate-400 uppercase tracking-wider">AH-JIN</span>
+                    </div>
+                    <p id="confirm-learner-job" class="hidden">Job: Assassin</p>
+                </div>
+            </div>
+
+            <p class="text-xs text-slate-400 leading-relaxed">Is this the correct student you would like to monitor? Once confirmed, a pairing request will be sent to the teacher.</p>
+
+            <div class="flex gap-3">
+                <button onclick="cancelLearnerConfirm()" class="flex-1 bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold py-2.5 rounded text-xs uppercase tracking-wider transition-all border border-slate-700">
+                    Cancel
+                </button>
+                <button onclick="submitConfirmedPairingRequest()" class="flex-grow bg-blue-700 hover:bg-blue-600 text-white font-bold py-2.5 rounded text-xs uppercase tracking-wider transition-all shadow-md">
+                    Yes, Link Learner
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- LINK ANOTHER LEARNER MODAL -->
+    <div id="link-modal" class="fixed inset-0 bg-black/80 hidden items-center justify-center z-50 backdrop-blur-sm p-4">
+        <div class="glass-panel w-full max-w-sm rounded-xl p-6 space-y-4">
+            <div class="flex justify-between items-center border-b border-slate-800 pb-2">
+                <h3 class="text-sm font-bold text-white cinzel">Link Another Learner</h3>
+                <button onclick="closeLinkAnotherModal()" class="text-slate-400 hover:text-white text-lg font-bold">&times;</button>
+            </div>
+            
+            <form onsubmit="handleLinkAnotherSubmit(event)" class="space-y-4">
+                <p class="text-[11px] text-slate-400">Request pairing link with an additional student Learner. Max 3 Learners total.</p>
+                <div class="grid grid-cols-2 gap-2">
+                    <div>
+                        <label class="block text-[9px] text-slate-400 uppercase tracking-widest font-bold mb-1">First Name</label>
+                        <input type="text" id="link-student-first-name" placeholder="First Name" required class="w-full bg-slate-900/80 border border-slate-700 rounded p-2 text-xs text-white focus:outline-none focus:border-blue-500 font-semibold">
+                    </div>
+                    <div>
+                        <label class="block text-[9px] text-slate-400 uppercase tracking-widest font-bold mb-1">Last Name</label>
+                        <input type="text" id="link-student-last-name" placeholder="Last Name" required class="w-full bg-slate-900/80 border border-slate-700 rounded p-2 text-xs text-white focus:outline-none focus:border-blue-500 font-semibold">
+                    </div>
+                </div>
+                <div>
+                    <label class="block text-[9px] text-slate-400 uppercase tracking-widest font-bold mb-1">Guild / Section</label>
+                    <input type="text" id="link-student-section" placeholder="e.g. Guild-A" required class="w-full bg-slate-900/80 border border-slate-700 rounded p-2 text-xs text-white focus:outline-none focus:border-blue-500 font-semibold">
+                </div>
+
+                <div id="link-feedback-alert" class="hidden p-2 rounded text-[10px] text-center border font-semibold"></div>
+
+                <button type="submit" class="w-full bg-blue-700 hover:bg-blue-600 text-white font-bold py-2.5 rounded text-xs uppercase tracking-wider transition-all">
+                    Verify & Submit Request
+                </button>
+            </form>
+        </div>
+    </div>
+
+    <!-- SCRIPT LOGIC -->
+    <script>
+        // API Endpoint (Same spreadsheet web app)
+        const API_URL = "https://script.google.com/macros/s/AKfycbzQdUyA_FqRW_m7I3HOy3Wuf09T_2tv5DSy-52pRElZlfSpXHnpSIiyoD84fXlQm76_/exec";
+        
+        // CORS proxy fallback list for robust connections
+        const PROXIES = ["https://corsproxy.io/?", "https://api.allorigins.win/raw?url="];
+
+        // Global State
+        let systemData = { hunters: {}, quests: [], settings: {}, logs: [], parentPairs: [] };
+        let activeParent = { firstName: '', lastName: '' };
+        let activeLearners = []; // Approved paired hunters
+        let activeLearnerIndex = 0;
+        let activeQuestTab = 'active'; // 'active' or 'completed'
+        let kswRadarChart = null;
+        
+        // Temporary state storage for pairing confirmation
+        let pendingPairingRequest = null;
+
+        // View elements
+        const els = {
+            loading: document.getElementById('loading-spinner'),
+            loadingMsg: document.getElementById('loading-message'),
+            auth: document.getElementById('auth-container'),
+            pending: document.getElementById('pending-container'),
+            dashboard: document.getElementById('dashboard-container'),
+            logoutContainer: document.getElementById('logout-btn-container'),
+            
+            // Login Forms
+            loginForm: document.getElementById('login-form'),
+            registerForm: document.getElementById('register-form'),
+            authTabLogin: document.getElementById('auth-tab-login'),
+            authTabRegister: document.getElementById('auth-tab-register'),
+            feedbackAlert: document.getElementById('feedback-alert'),
+
+            // Dashboard
+            selector: document.getElementById('learner-selector'),
+            avatar: document.getElementById('learner-avatar'),
+            name: document.getElementById('learner-name'),
+            rank: document.getElementById('learner-rank'),
+            section: document.getElementById('learner-section'),
+            job: document.getElementById('learner-job'),
+            linkAnother: document.getElementById('link-another-container'),
+            
+            // Absence
+            absenceList: document.getElementById('absence-list'),
+            absenceBadge: document.getElementById('absence-count-badge'),
+
+            // Quests
+            questWrapper: document.getElementById('quest-list-wrapper'),
+            questTabActive: document.getElementById('quest-tab-active'),
+            questTabCompleted: document.getElementById('quest-tab-completed'),
+
+            // Confirmation modal
+            confirmModal: document.getElementById('confirm-learner-modal'),
+            confirmName: document.getElementById('confirm-learner-name'),
+            confirmRank: document.getElementById('confirm-learner-rank'),
+            confirmSection: document.getElementById('confirm-learner-section'),
+            confirmJob: document.getElementById('confirm-learner-job'),
+            confirmAvatar: document.getElementById('confirm-learner-avatar')
+        };
+
+        // Initialize App
+        window.addEventListener('load', () => {
+            const cachedFn = localStorage.getItem('periscope_parent_fn');
+            const cachedLn = localStorage.getItem('periscope_parent_ln');
+            
+            if (cachedFn && cachedLn) {
+                activeParent.firstName = cachedFn;
+                activeParent.lastName = cachedLn;
+                checkDatabaseStatus();
+            } else {
+                showView('auth');
+            }
+        });
+
+        // UI Views Router
+        function showView(view) {
+            els.auth.classList.add('hidden');
+            els.pending.classList.add('hidden');
+            els.dashboard.classList.add('hidden');
+            els.logoutContainer.classList.add('hidden');
+
+            if (view === 'auth') {
+                els.auth.classList.remove('hidden');
+            } else if (view === 'pending') {
+                els.pending.classList.remove('hidden');
+                els.logoutContainer.classList.remove('hidden');
+            } else if (view === 'dashboard') {
+                els.dashboard.classList.remove('hidden');
+                els.logoutContainer.classList.remove('hidden');
+            }
+        }
+
+        // Toggle Auth View (Login / Register)
+        function toggleAuthMode(mode) {
+            els.feedbackAlert.classList.add('hidden');
+            if (mode === 'login') {
+                els.loginForm.classList.remove('hidden');
+                els.registerForm.classList.add('hidden');
+                els.authTabLogin.className = "flex-1 text-center font-bold text-sm tracking-wider uppercase text-blue-400 border-b-2 border-blue-500 pb-2 transition-all";
+                els.authTabRegister.className = "flex-1 text-center font-bold text-sm tracking-wider uppercase text-slate-400 pb-2 transition-all";
+            } else {
+                els.loginForm.className = "space-y-4 hidden";
+                els.registerForm.classList.remove('hidden');
+                els.authTabLogin.className = "flex-1 text-center font-bold text-sm tracking-wider uppercase text-slate-400 pb-2 transition-all";
+                els.authTabRegister.className = "flex-1 text-center font-bold text-sm tracking-wider uppercase text-blue-400 border-b-2 border-blue-500 pb-2 transition-all";
+            }
+        }
+
+        // Handle Login Submission
+        async function handleLoginSubmit(event) {
+            event.preventDefault();
+            const fn = document.getElementById('login-parent-first-name').value.trim();
+            const ln = document.getElementById('login-parent-last-name').value.trim();
+            
+            showLoader(true, "Synchronizing System Database...");
+            const success = await loadSystemData();
+            showLoader(false);
+
+            if (!success) {
+                showFeedback("Error connecting to server. Please check connection.", "error");
+                return;
+            }
+
+            // Verify pairing status
+            const pairs = systemData.parentPairs || [];
+            const myPairs = pairs.filter(p => 
+                p.ParentFirstName.trim().toLowerCase() === fn.toLowerCase() &&
+                p.ParentLastName.trim().toLowerCase() === ln.toLowerCase()
+            );
+
+            if (myPairs.length === 0) {
+                showFeedback("No pairing request found. Please register and request linking to a Learner first.", "error");
+                return;
+            }
+
+            const approved = myPairs.filter(p => p.Status === 'APPROVED');
+            const pending = myPairs.filter(p => p.Status === 'PENDING');
+
+            // Save parent info in memory
+            activeParent.firstName = fn;
+            activeParent.lastName = ln;
+
+            if (approved.length > 0) {
+                localStorage.setItem('periscope_parent_fn', fn);
+                localStorage.setItem('periscope_parent_ln', ln);
+                setupDashboard(approved);
+            } else if (pending.length > 0) {
+                showView('pending');
+            } else {
+                showFeedback("Your pairing request was declined. Please register again.", "error");
+            }
+        }
+
+        // Handle Register Submission (Validates and triggers confirmation dialog)
+        async function handleRegisterSubmit(event) {
+            event.preventDefault();
+            const parentFn = document.getElementById('reg-parent-first-name').value.trim();
+            const parentLn = document.getElementById('reg-parent-last-name').value.trim();
+            const studentFn = document.getElementById('reg-student-first-name').value.trim();
+            const studentLn = document.getElementById('reg-student-last-name').value.trim();
+            const studentSec = document.getElementById('reg-student-section').value.trim();
+
+            showLoader(true, "Locating Learner in database...");
+            const success = await loadSystemData();
+            showLoader(false);
+
+            if (!success) {
+                showFeedback("Connection failed. Could not verify Learner information.", "error");
+                return;
+            }
+
+            // Search local database copy to check if student exists
+            const matchedHunter = findLocalHunter(studentLn, studentFn, studentSec);
+            if (!matchedHunter) {
+                showFeedback(`Learner not found: No matching Learner with name "${studentFn} ${studentLn}" was found in section "${studentSec}".`, "error");
+                return;
+            }
+
+            // Check if parent has already linked 3 student Learners
+            const pairs = systemData.parentPairs || [];
+            const parentPairsCount = pairs.filter(p => 
+                p.ParentFirstName.trim().toLowerCase() === parentFn.toLowerCase() &&
+                p.ParentLastName.trim().toLowerCase() === parentLn.toLowerCase() &&
+                p.Status !== 'DECLINED'
+            ).length;
+
+            if (parentPairsCount >= 3) {
+                showFeedback("Limit reached: A parent can register a maximum of 3 Learners.", "error");
+                return;
+            }
+
+            // Split and normalize hunter name from database
+            const nameParts = matchedHunter.Name.split(/\s+/);
+            const matchedLastName = nameParts.length > 1 ? nameParts[nameParts.length - 1] : nameParts[0];
+            const matchedFirstName = nameParts.length > 1 ? nameParts.slice(0, -1).join(" ") : "";
+
+            // Cache data in state for modal confirmation
+            pendingPairingRequest = {
+                parentFirstName: parentFn,
+                parentLastName: parentLn,
+                studentFirstName: matchedFirstName,
+                studentLastName: matchedLastName,
+                studentSection: matchedHunter.Section || matchedHunter.Guild || studentSec,
+                hunterObj: matchedHunter
+            };
+
+            // Open confirmation Modal with Learner Details
+            showConfirmLearnerModal(matchedHunter);
+        }
+
+        // Handle Linking another student (from dashboard)
+        async function handleLinkAnotherSubmit(event) {
+            event.preventDefault();
+            const studentFn = document.getElementById('link-student-first-name').value.trim();
+            const studentLn = document.getElementById('link-student-last-name').value.trim();
+            const studentSec = document.getElementById('link-student-section').value.trim();
+
+            showLoader(true, "Locating Learner in database...");
+            const success = await loadSystemData();
+            showLoader(false);
+
+            const linkAlert = document.getElementById('link-feedback-alert');
+            linkAlert.className = "hidden p-2 rounded text-[10px] text-center border font-semibold";
+
+            if (!success) {
+                linkAlert.classList.remove('hidden');
+                linkAlert.classList.add('bg-red-950/20', 'border-red-500/30', 'text-red-400');
+                linkAlert.textContent = "Connection failed. Could not retrieve system data.";
+                return;
+            }
+
+            const matchedHunter = findLocalHunter(studentLn, studentFn, studentSec);
+            if (!matchedHunter) {
+                linkAlert.classList.remove('hidden');
+                linkAlert.classList.add('bg-red-950/20', 'border-red-500/30', 'text-red-400');
+                linkAlert.textContent = `Learner not found in section "${studentSec}".`;
+                return;
+            }
+
+            // Check limits
+            const pairs = systemData.parentPairs || [];
+            const parentPairsCount = pairs.filter(p => 
+                p.ParentFirstName.trim().toLowerCase() === activeParent.firstName.toLowerCase() &&
+                p.ParentLastName.trim().toLowerCase() === activeParent.lastName.toLowerCase() &&
+                p.Status !== 'DECLINED'
+            ).length;
+
+            if (parentPairsCount >= 3) {
+                linkAlert.classList.remove('hidden');
+                linkAlert.classList.add('bg-red-950/20', 'border-red-500/30', 'text-red-400');
+                linkAlert.textContent = "A parent can register a maximum of 3 Learners.";
+                return;
+            }
+
+            // Close inputs modal and cache linking info
+            closeLinkAnotherModal();
+
+            // Split and normalize hunter name from database
+            const nameParts = matchedHunter.Name.split(/\s+/);
+            const matchedLastName = nameParts.length > 1 ? nameParts[nameParts.length - 1] : nameParts[0];
+            const matchedFirstName = nameParts.length > 1 ? nameParts.slice(0, -1).join(" ") : "";
+
+            pendingPairingRequest = {
+                parentFirstName: activeParent.firstName,
+                parentLastName: activeParent.lastName,
+                studentFirstName: matchedFirstName,
+                studentLastName: matchedLastName,
+                studentSection: matchedHunter.Section || matchedHunter.Guild || studentSec,
+                hunterObj: matchedHunter
+            };
+
+            // Show confirm learner details
+            showConfirmLearnerModal(matchedHunter);
+        }
+
+        // Find hunter in systemData structure using smart case-insensitive token matching
+        function findLocalHunter(lastName, firstName, section) {
+            const cleanSection = section.trim().toLowerCase();
+            
+            // Find key in systemData.hunters case-insensitively
+            let matchedSectionKey = Object.keys(systemData.hunters || {}).find(
+                key => key.trim().toLowerCase() === cleanSection
+            );
+            
+            const sectionHunters = matchedSectionKey ? systemData.hunters[matchedSectionKey] : [];
+            if (sectionHunters.length === 0) return null;
+
+            const searchQuery = (firstName.trim() + " " + lastName.trim());
+            
+            let bestHunter = null;
+            let bestScore = 0;
+
+            sectionHunters.forEach(h => {
+                const score = getMatchScore(h.Name || "", searchQuery);
+                if (score > bestScore) {
+                    bestScore = score;
+                    bestHunter = h;
+                }
+            });
+
+            return bestScore >= 0.4 ? bestHunter : null;
+        }
+
+        function getCleanTokens(str) {
+            if (!str) return [];
+            return str.toLowerCase()
+                .replace(/[,.\-_]/g, ' ')
+                .split(/\s+/)
+                .filter(t => t.length > 0);
+        }
+
+        function getMatchScore(dbName, searchName) {
+            const dbTokens = getCleanTokens(dbName);
+            const searchTokens = getCleanTokens(searchName);
+            if (dbTokens.length === 0 || searchTokens.length === 0) return 0;
+            
+            let matches = 0;
+            searchTokens.forEach(st => {
+                if (dbTokens.includes(st)) {
+                    matches += 1.0;
+                } else {
+                    const subMatch = dbTokens.some(dt => dt.includes(st) || st.includes(dt));
+                    if (subMatch) {
+                        matches += 0.5;
+                    }
+                }
+            });
+            
+            return matches / searchTokens.length;
+        }
+
+        // Confirmation Modal Utilities
+        function showConfirmLearnerModal(hunter) {
+            els.confirmName.textContent = hunter.Name;
+            els.confirmRank.textContent = `${hunter.Rank}-RANK`;
+            els.confirmSection.textContent = hunter.Section || hunter.Guild;
+            els.confirmJob.textContent = `Job: ${hunter.Job || 'Unassigned'}`;
+            
+            els.confirmAvatar.textContent = (hunter.Name || "L").charAt(0).toUpperCase();
+            if (hunter.PhotoURL) {
+                els.confirmAvatar.innerHTML = `<img src="${hunter.PhotoURL}" alt="${hunter.Name}" class="w-full h-full object-cover">`;
+            }
+
+            els.confirmModal.style.display = 'flex';
+        }
+
+        function cancelLearnerConfirm() {
+            els.confirmModal.style.display = 'none';
+            pendingPairingRequest = null;
+        }
+
+        // Confirmed registration linking submission
+        async function submitConfirmedPairingRequest() {
+            if (!pendingPairingRequest) return;
+            els.confirmModal.style.display = 'none';
+
+            showLoader(true, "Submitting pairing request to the teacher...");
+            try {
+                const response = await fetch(API_URL, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'text/plain;charset=utf-8' }, // Bypasses CORS Preflight OPTIONS
+                    body: JSON.stringify({
+                        op: 'submitParentPairRequest',
+                        parentFirstName: pendingPairingRequest.parentFirstName,
+                        parentLastName: pendingPairingRequest.parentLastName,
+                        studentFirstName: pendingPairingRequest.studentFirstName,
+                        studentLastName: pendingPairingRequest.studentLastName,
+                        studentSection: pendingPairingRequest.studentSection
+                    })
+                });
+                const res = await response.json();
+                showLoader(false);
+
+                if (res.status === 'success') {
+                    // Update cache state
+                    localStorage.setItem('periscope_parent_fn', pendingPairingRequest.parentFirstName);
+                    localStorage.setItem('periscope_parent_ln', pendingPairingRequest.parentLastName);
+                    activeParent.firstName = pendingPairingRequest.parentFirstName;
+                    activeParent.lastName = pendingPairingRequest.parentLastName;
+                    
+                    pendingPairingRequest = null;
+                    showView('pending');
+                } else {
+                    showFeedback(res.message || "Failed to submit request.", "error");
+                    pendingPairingRequest = null;
+                }
+            } catch (e) {
+                showLoader(false);
+                showFeedback("Connection failed: " + e.message, "error");
+                pendingPairingRequest = null;
+            }
+        }
+
+        // Fetch overall database state with fallback proxies to resolve CORS blocks
+        async function loadSystemData() {
+            const targets = [
+                `${API_URL}?op=getData&_t=${Date.now()}`, // Direct
+                `${PROXIES[0]}${encodeURIComponent(API_URL + '?op=getData')}&_t=${Date.now()}`, // Proxy 1 (corsproxy.io)
+                `${PROXIES[1]}${encodeURIComponent(API_URL + '?op=getData')}&_t=${Date.now()}`  // Proxy 2 (allorigins.win)
+            ];
+
+            for (let i = 0; i < targets.length; i++) {
+                try {
+                    const response = await fetch(targets[i]);
+                    if (!response.ok) throw new Error("Network response not ok");
+
+                    const contentType = response.headers.get("content-type");
+                    if (contentType && contentType.indexOf("application/json") === -1) {
+                        console.warn(`Attempt ${i + 1}: Received HTML instead of JSON.`);
+                        continue; // Try next fallback target
+                    }
+
+                    const data = await response.json();
+                    // Handle Proxy wrappers if used
+                    const finalData = (data.contents) ? JSON.parse(data.contents) : data;
+                    systemData = finalData;
+                    console.log(`Periscope: Synced successfully via ${i === 0 ? 'Direct connection' : 'CORS Proxy ' + i}`);
+                    return true;
+                } catch (e) {
+                    console.warn(`Connection attempt ${i + 1} failed:`, e);
+                }
+            }
+            console.error("All fetch paths failed.");
+            return false;
+        }
+
+        // Re-check database state for status refresh
+        async function checkDatabaseStatus() {
+            showLoader(true, "Refreshing sync details...");
+            const success = await loadSystemData();
+            showLoader(false);
+
+            if (!success) {
+                alert("Failed to connect to Google System database.");
+                return;
+            }
+
+            const pairs = systemData.parentPairs || [];
+            const myPairs = pairs.filter(p => 
+                p.ParentFirstName.trim().toLowerCase() === activeParent.firstName.toLowerCase() &&
+                p.ParentLastName.trim().toLowerCase() === activeParent.lastName.toLowerCase()
+            );
+
+            if (myPairs.length === 0) {
+                logoutParent();
+                return;
+            }
+
+            const approved = myPairs.filter(p => p.Status === 'APPROVED');
+            const pending = myPairs.filter(p => p.Status === 'PENDING');
+
+            if (approved.length > 0) {
+                setupDashboard(approved);
+            } else if (pending.length > 0) {
+                showView('pending');
+            } else {
+                alert("Your linking request was declined by the teacher.");
+                logoutParent();
+            }
+        }
+
+        // UI Helpers
+        function showLoader(show, message = "Synchronizing System Data...") {
+            if (show) {
+                els.loadingMsg.textContent = message;
+                els.loading.classList.remove('hidden');
+            } else {
+                els.loading.classList.add('hidden');
+            }
+        }
+
+        function showFeedback(message, type) {
+            els.feedbackAlert.classList.remove('hidden', 'bg-red-950/20', 'border-red-500/30', 'text-red-400', 'bg-green-950/20', 'border-green-500/30', 'text-green-400');
+            if (type === 'error') {
+                els.feedbackAlert.classList.add('bg-red-950/20', 'border-red-500/30', 'text-red-400');
+            } else {
+                els.feedbackAlert.classList.add('bg-green-950/20', 'border-green-500/30', 'text-green-400');
+            }
+            els.feedbackAlert.textContent = message;
+        }
+
+        // Dashboard Setup
+        function setupDashboard(approvedPairs) {
+            activeLearners = [];
+            
+            // Map approved pairings to actual hunter objects from database using smart matching
+            approvedPairs.forEach(pair => {
+                const hunterObj = findLocalHunter(pair.StudentLastName, pair.StudentFirstName, pair.StudentSection);
+                if (hunterObj) {
+                    if (!activeLearners.some(al => al.ID === hunterObj.ID)) {
+                        activeLearners.push(hunterObj);
+                    }
+                }
+            });
+
+            if (activeLearners.length === 0) {
+                alert("Learner accounts could not be mapped. Please verify spelling with the teacher.");
+                logoutParent();
+                return;
+            }
+
+            // Populate selector dropdown
+            els.selector.innerHTML = activeLearners.map((learner, idx) => `
+                <option value="${idx}">${learner.Name}</option>
+            `).join('');
+
+            // Hide/Show linkage based on max 3 learners
+            const totalPairs = (systemData.parentPairs || []).filter(p => 
+                p.ParentFirstName.trim().toLowerCase() === activeParent.firstName.toLowerCase() &&
+                p.ParentLastName.trim().toLowerCase() === activeParent.lastName.toLowerCase() &&
+                p.Status !== 'DECLINED'
+            ).length;
+
+            if (totalPairs >= 3) {
+                els.linkAnother.classList.add('hidden');
+            } else {
+                els.linkAnother.classList.remove('hidden');
+            }
+
+            activeLearnerIndex = 0;
+            renderLearnerDashboard();
+            showView('dashboard');
+        }
+
+        // Render dashboard details for active index
+        function renderLearnerDashboard() {
+            const hunter = activeLearners[activeLearnerIndex];
+            if (!hunter) return;
+
+            // 1. Details
+            els.name.textContent = hunter.Name;
+            els.rank.textContent = `${hunter.Rank}-RANK`;
+            els.section.textContent = hunter.Section || hunter.Guild;
+            els.job.textContent = `Job: ${hunter.Job || 'Unassigned'}`;
+            
+            // Avatar (first letter or PhotoURL)
+            els.avatar.textContent = (hunter.Name || "L").charAt(0).toUpperCase();
+            if (hunter.PhotoURL) {
+                let imgUrl = hunter.PhotoURL;
+                els.avatar.innerHTML = `<img src="${imgUrl}" alt="${hunter.Name}" class="w-full h-full object-cover">`;
+            }
+
+            // 2. KSW Radar Chart
+            renderRadarChart(hunter);
+
+            // 3. Absence list
+            renderAbsences(hunter);
+
+            // 4. Quests List
+            renderQuests(hunter);
+        }
+
+        // Switch student
+        function switchLearner(index) {
+            activeLearnerIndex = parseInt(index);
+            renderLearnerDashboard();
+        }
+
+        // Quest category stats math helper
+        function getCategoryStats(hunter) {
+            let completedQuests = [];
+            if (typeof hunter.CompletedQuests === 'string') {
+                try { completedQuests = JSON.parse(hunter.CompletedQuests || '[]'); } catch(e){}
+            } else {
+                completedQuests = hunter.CompletedQuests || hunter.completed_quests || [];
+            }
+            
+            const allQuests = systemData.quests || [];
+            let kTotal = 0, kMax = 0, sTotal = 0, sMax = 0, wTotal = 0, wMax = 0;
+
+            completedQuests.forEach(cq => {
+                const quest = allQuests.find(q => q.ID === cq.quest_id);
+                if (!quest) return;
+
+                const category = quest.Category || 'SKILLS';
+                const earnedScore = Number(cq.xp_awarded || cq.total_xp || 0);
+                const maxScore = Number(quest.TotalXP || 0);
+
+                if (category === 'KNOWLEDGE') { kTotal += earnedScore; kMax += maxScore; }
+                else if (category === 'WISDOM') { wTotal += earnedScore; wMax += maxScore; }
+                else if (category !== 'SIDE') { sTotal += earnedScore; sMax += maxScore; }
+            });
+
+            return {
+                knowledge: kMax > 0 ? (kTotal / kMax) * 100 : 0,
+                skills: sMax > 0 ? (sTotal / sMax) * 100 : 0,
+                wisdom: wMax > 0 ? (wTotal / wMax) * 100 : 0
+            };
+        }
+
+        // Radar chart renderer using Chart.js
+        function renderRadarChart(hunter) {
+            const stats = getCategoryStats(hunter);
+            const ctx = document.getElementById('ksw-chart');
+
+            if (kswRadarChart) {
+                kswRadarChart.destroy();
+            }
+
+            if (!ctx) return;
+
+            kswRadarChart = new Chart(ctx, {
+                type: 'radar',
+                data: {
+                    labels: ['Written Works', 'Performance Task', 'Summative/Term Exam'],
+                    datasets: [{
+                        label: 'Learner Growth',
+                        data: [stats.knowledge, stats.skills, stats.wisdom],
+                        backgroundColor: 'rgba(59, 130, 246, 0.25)',
+                        borderColor: 'rgba(59, 130, 246, 0.85)',
+                        pointBackgroundColor: '#3b82f6',
+                        pointBorderColor: '#fff',
+                        pointHoverBackgroundColor: '#fff',
+                        pointHoverBorderColor: '#3b82f6',
+                        borderWidth: 2
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: { display: false },
+                        tooltip: { enabled: false } // Disable tooltips to hide score numbers
+                    },
+                    scales: {
+                        r: {
+                            min: 0,
+                            max: 100,
+                            ticks: {
+                                display: false, // Hide numeric scale grids numbers
+                                backdropColor: 'transparent',
+                                count: 4
+                            },
+                            grid: { color: 'rgba(51, 65, 85, 0.5)' },
+                            angleLines: { color: 'rgba(51, 65, 85, 0.5)' },
+                            pointLabels: {
+                                color: '#94a3b8',
+                                font: {
+                                    size: 9,
+                                    weight: 'bold',
+                                    family: 'Inter'
+                                }
+                            }
+                        }
+                    }
+                }
+            });
+        }
+
+        // Render Absences
+        function renderAbsences(hunter) {
+            const logs = systemData.logs || [];
+            // filter for Absence actions matched to hunter.ID
+            const absenceLogs = logs.filter(l => l[2] === 'Absence' && String(l[1]) === String(hunter.ID));
+            
+            els.absenceBadge.textContent = `${absenceLogs.length} Logged`;
+
+            if (absenceLogs.length === 0) {
+                els.absenceList.innerHTML = `<p class="text-xs text-slate-500 italic py-2 text-center">No absences logged for this Learner.</p>`;
+                return;
+            }
+
+            els.absenceList.innerHTML = absenceLogs.map(l => {
+                const dateStr = new Date(l[0]).toLocaleDateString([], {
+                    year: 'numeric', month: 'short', day: 'numeric',
+                    hour: '2-digit', minute: '2-digit'
+                });
+                return `
+                    <div class="bg-slate-900/60 border border-red-500/10 p-2.5 rounded text-xs flex justify-between items-center animate-fade-in">
+                        <span class="font-semibold text-slate-300">Logged Absent</span>
+                        <span class="text-[10px] text-slate-500 font-mono">${dateStr}</span>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        // Render Quests Completed vs Active
+        function renderQuests(hunter) {
+            let completedQuests = [];
+            if (typeof hunter.CompletedQuests === 'string') {
+                try { completedQuests = JSON.parse(hunter.CompletedQuests || '[]'); } catch(e){}
+            } else {
+                completedQuests = hunter.CompletedQuests || hunter.completed_quests || [];
+            }
+            
+            const allQuests = systemData.quests || [];
+            const activeLearnerGuild = hunter.Section || hunter.Guild;
+
+            // Filter quests assigned to Learner's guild or 'ALL'
+            const visibleQuests = allQuests.filter(q => 
+                !q.AssignedGuild || q.AssignedGuild === 'ALL' || q.AssignedGuild === activeLearnerGuild
+            );
+
+            let displayQuests = [];
+            if (activeQuestTab === 'active') {
+                displayQuests = visibleQuests.filter(q => !completedQuests.some(cq => cq.quest_id === q.ID));
+            } else {
+                displayQuests = visibleQuests.filter(q => completedQuests.some(cq => cq.quest_id === q.ID));
+            }
+
+            if (displayQuests.length === 0) {
+                els.questWrapper.innerHTML = `
+                    <p class="text-xs text-slate-500 italic py-12 text-center bg-slate-900/30 rounded border border-slate-800/50">
+                        No ${activeQuestTab} quests found.
+                    </p>
+                `;
+                return;
+            }
+
+            els.questWrapper.innerHTML = displayQuests.map(q => {
+                // Category Label re-labeled
+                let catLabel = 'Performance Task';
+                let catColor = 'text-red-400 bg-red-950/20 border-red-900/30';
+                
+                const cat = q.Category || 'SKILLS';
+                if (cat === 'KNOWLEDGE') {
+                    catLabel = 'Written Works';
+                    catColor = 'text-blue-400 bg-blue-950/20 border-blue-900/30';
+                } else if (cat === 'WISDOM') {
+                    catLabel = 'Summative/Term Exam';
+                    catColor = 'text-yellow-400 bg-yellow-950/20 border-yellow-900/30';
+                }
+
+                // Parse Rubrics to get description/criteria without points!
+                let rubricsList = [];
+                if (typeof q.Rubrics === 'string') {
+                    try { rubricsList = JSON.parse(q.Rubrics || '[]'); } catch(e){}
+                } else {
+                    rubricsList = q.Rubrics || [];
+                }
+
+                let descHtml = '';
+                if (rubricsList && rubricsList.length > 0) {
+                    descHtml = `<ul class="list-disc list-inside space-y-0.5 mt-1.5 pl-1 text-[11px] text-slate-400">` + 
+                        rubricsList.map(r => {
+                            const criterion = r.criterion || r.Criterion || r.description || r.Description || 'Criteria detail undefined';
+                            return `<li>${criterion}</li>`;
+                        }).join('') + `</ul>`;
+                } else {
+                    descHtml = `<p class="text-[11px] text-slate-500 italic mt-1.5">No instructions specified.</p>`;
+                }
+                
+                return `
+                    <div class="bg-slate-900/60 border border-slate-800/80 rounded-lg p-3.5 space-y-1.5 hover:border-slate-700/50 transition-all animate-fade-in">
+                        <div class="flex justify-between items-start gap-2">
+                            <h4 class="text-xs font-bold text-white tracking-wide">${q.Title}</h4>
+                            <span class="text-[8px] font-bold px-1.5 py-0.5 rounded border uppercase tracking-wider font-mono ${catColor}">${catLabel}</span>
+                        </div>
+                        ${descHtml}
+                    </div>
+                `;
+            }).join('');
+        }
+
+        // Toggle Quest Tabs
+        function switchQuestTab(tab) {
+            activeQuestTab = tab;
+            if (tab === 'active') {
+                els.questTabActive.className = "flex-1 text-center font-bold text-xs tracking-wider uppercase text-blue-400 border-b-2 border-blue-500 pb-2 transition-all";
+                els.questTabCompleted.className = "flex-1 text-center font-bold text-xs tracking-wider uppercase text-slate-400 pb-2 transition-all";
+            } else {
+                els.questTabActive.className = "flex-1 text-center font-bold text-xs tracking-wider uppercase text-slate-400 pb-2 transition-all";
+                els.questTabCompleted.className = "flex-1 text-center font-bold text-xs tracking-wider uppercase text-blue-400 border-b-2 border-blue-500 pb-2 transition-all";
+            }
+            const hunter = activeLearners[activeLearnerIndex];
+            if (hunter) renderQuests(hunter);
+        }
+
+        // Show add link student modal
+        function showLinkAnotherForm() {
+            document.getElementById('link-modal').style.display = 'flex';
+        }
+
+        function closeLinkAnotherModal() {
+            document.getElementById('link-modal').style.display = 'none';
+            document.getElementById('link-student-first-name').value = '';
+            document.getElementById('link-student-last-name').value = '';
+            document.getElementById('link-student-section').value = '';
+            document.getElementById('link-feedback-alert').className = "hidden p-2 rounded text-[10px] text-center border font-semibold";
+        }
+
+        // Logout
+        function logoutParent() {
+            localStorage.removeItem('periscope_parent_fn');
+            localStorage.removeItem('periscope_parent_ln');
+            activeParent = { firstName: '', lastName: '' };
+            activeLearners = [];
+            showView('auth');
+        }
+    </script>
+</body>
+
+</html>
