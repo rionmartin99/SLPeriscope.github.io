@@ -4,7 +4,7 @@
  * Resilient offline-capable app shell; always bypasses live Apps Script API & CORS proxies.
  */
 
-const CACHE_NAME = 'periscope-shell-v2.0.0';
+const CACHE_NAME = 'periscope-shell-v2.0.1';
 const PRECACHE_URLS = [
   './',
   './index.html',

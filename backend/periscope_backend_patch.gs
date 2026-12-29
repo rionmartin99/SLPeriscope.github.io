@@ -83,17 +83,48 @@ function ensureParentPairsSheet(ss) {
   return sheet;
 }
 
+function buildRowByHeaders(headers, obj) {
+  return headers.map(function (h) {
+    return Object.prototype.hasOwnProperty.call(obj, h) && obj[h] !== undefined && obj[h] !== null ? obj[h] : '';
+  });
+}
+
 function getParentPairsRows(ss) {
   const sheet = ensureParentPairsSheet(ss);
   const values = sheet.getDataRange().getValues();
   if (values.length < 2) return [];
   const headers = values[0];
+  const pairIdIdx = headers.indexOf('PairID');
   const out = [];
   for (let i = 1; i < values.length; i++) {
+    const row = values[i];
     const obj = { _row1: i + 1 };
     headers.forEach(function (h, idx) {
-      obj[h] = values[i][idx];
+      obj[h] = row[idx];
     });
+    // Auto-repair rows that were written positionally into a legacy-ordered ParentPairs sheet
+    if (
+      pairIdIdx > 0 &&
+      /^PP-[A-F0-9]{10}$/.test(String(row[0] || '').trim()) &&
+      String(row[1] || '').indexOf('|') !== -1 &&
+      !/^PP-[A-F0-9]{10}$/.test(String(obj.PairID || '').trim())
+    ) {
+      const repaired = {};
+      PARENT_PAIRS_HEADERS.forEach(function (h, idx) {
+        repaired[h] = idx < row.length ? row[idx] : '';
+      });
+      // Write repaired row back into the sheet's actual header column order (self-healing)
+      try {
+        sheet.getRange(i + 1, 1, 1, headers.length).setValues([buildRowByHeaders(headers, repaired)]);
+      } catch (e) {}
+      repaired._row1 = i + 1;
+      out.push(repaired);
+      continue;
+    }
+    // Derive ParentKey for legacy rows that only have ParentFirstName/ParentLastName
+    if (!String(obj.ParentKey || '').trim() && (String(obj.ParentFirstName || '').trim() || String(obj.ParentLastName || '').trim())) {
+      obj.ParentKey = normalizeParentKey(obj.ParentFirstName, obj.ParentLastName);
+    }
     out.push(obj);
   }
   return out;
@@ -325,23 +356,25 @@ function submitParentPairRequest(ss, data) {
     const pairId = 'PP-' + Utilities.getUuid().replace(/-/g, '').slice(0, 10).toUpperCase();
     const nowIso = new Date().toISOString();
 
-    sheet.appendRow([
-      pairId,
-      parentKey,
-      parentFn,
-      parentLn,
-      pinHash,
-      pinSalt,
-      targetId,
-      mFirst,
-      mLast,
-      String(matched.Section || '').trim(),
-      'PENDING',
-      nowIso,
-      nowIso,
-      '',
-      ''
-    ]);
+    const headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0];
+    const newRowObj = {
+      PairID: pairId,
+      ParentKey: parentKey,
+      ParentFirstName: parentFn,
+      ParentLastName: parentLn,
+      PinHash: pinHash,
+      PinSalt: pinSalt,
+      StudentID: targetId,
+      StudentFirstName: mFirst,
+      StudentLastName: mLast,
+      StudentSection: String(matched.Section || '').trim(),
+      Status: 'PENDING',
+      CreatedAt: nowIso,
+      UpdatedAt: nowIso,
+      ApprovedBy: '',
+      Note: ''
+    };
+    sheet.appendRow(buildRowByHeaders(headers, newRowObj));
 
     logAction(ss, targetId, 'Parent Pair Request', parentFn + ' ' + parentLn + ' (' + pairId + ')');
     const token = createParentSession(parentKey, parentFn, parentLn);

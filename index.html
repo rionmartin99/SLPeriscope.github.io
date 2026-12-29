@@ -336,6 +336,34 @@ v1.0.6 - 2026-07-03 - Legacy Periscope (parsed q.Rubrics, token matching, hid ra
       outline: none;
       border-color: var(--accent);
     }
+    .pw-wrap {
+      position: relative;
+      display: flex;
+      align-items: center;
+    }
+    .pw-wrap input {
+      padding-right: 44px;
+    }
+    .pw-toggle {
+      position: absolute;
+      right: 4px;
+      top: 50%;
+      transform: translateY(-50%);
+      width: 34px;
+      height: 34px;
+      border: 0;
+      border-radius: 6px;
+      background: transparent;
+      color: var(--ink-subtle);
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+      transition: background 150ms var(--ease), color 150ms var(--ease);
+    }
+    .pw-toggle:hover { background: var(--surface-alt); color: var(--ink); }
+    .pw-match-hint { font-size: 0.75rem; font-weight: 600; }
+    .pw-match-hint.is-ok { color: var(--ok); }
+    .pw-match-hint.is-err { color: var(--danger); }
     .field-hint { font-size: 0.75rem; color: var(--ink-subtle); }
     .form-grid {
       display: grid;
@@ -941,7 +969,10 @@ v1.0.6 - 2026-07-03 - Legacy Periscope (parsed q.Rubrics, token matching, hid ra
           </div>
           <div class="field">
             <label for="login-pin">Passcode / PIN</label>
-            <input id="login-pin" type="password" autocomplete="current-password" placeholder="Enter your 4–32 character PIN" required>
+            <div class="pw-wrap">
+              <input id="login-pin" type="password" autocomplete="current-password" placeholder="Enter your 4–32 character PIN" required>
+              <button type="button" class="pw-toggle" data-pw-toggle="login-pin" aria-label="Show passcode" aria-pressed="false"></button>
+            </div>
             <span class="field-hint">Forgot your PIN? Ask your learner's teacher to reset it.</span>
           </div>
           <button type="submit" class="btn btn-primary btn-block" id="login-submit">Sign in to portal</button>
@@ -962,8 +993,19 @@ v1.0.6 - 2026-07-03 - Legacy Periscope (parsed q.Rubrics, token matching, hid ra
           </div>
           <div class="field">
             <label for="reg-pin">Create a passcode / PIN</label>
-            <input id="reg-pin" type="password" autocomplete="new-password" minlength="4" maxlength="32" placeholder="4 to 32 characters" required>
+            <div class="pw-wrap">
+              <input id="reg-pin" type="password" autocomplete="new-password" minlength="4" maxlength="32" placeholder="4 to 32 characters" required>
+              <button type="button" class="pw-toggle" data-pw-toggle="reg-pin" aria-label="Show passcode" aria-pressed="false"></button>
+            </div>
             <span class="field-hint">Used every time you sign in on this or another phone.</span>
+          </div>
+          <div class="field">
+            <label for="reg-pin-confirm">Confirm passcode / PIN</label>
+            <div class="pw-wrap">
+              <input id="reg-pin-confirm" type="password" autocomplete="new-password" minlength="4" maxlength="32" placeholder="Re-enter your passcode / PIN" required>
+              <button type="button" class="pw-toggle" data-pw-toggle="reg-pin-confirm" aria-label="Show confirmed passcode" aria-pressed="false"></button>
+            </div>
+            <span class="pw-match-hint hidden" id="reg-pin-match"></span>
           </div>
 
           <div class="form-section-label">Learner details</div>
@@ -985,7 +1027,7 @@ v1.0.6 - 2026-07-03 - Legacy Periscope (parsed q.Rubrics, token matching, hid ra
         </form>
       </div>
 
-      <p class="sync-foot">Periscope v2.0.0 &bull; Install this app from your browser menu for quick phone access.</p>
+      <p class="sync-foot">Periscope v2.0.1 &bull; Install this app from your browser menu for quick phone access.</p>
     </section>
 
     <!-- PENDING VIEW (No approved learners yet) -->
@@ -1168,7 +1210,7 @@ v1.0.6 - 2026-07-03 - Legacy Periscope (parsed q.Rubrics, token matching, hid ra
         </div>
       </div>
 
-      <p class="sync-foot tabular" id="last-synced-foot">Periscope v2.0.0</p>
+      <p class="sync-foot tabular" id="last-synced-foot">Periscope v2.0.1</p>
     </section>
 
   </main>
@@ -1241,7 +1283,10 @@ v1.0.6 - 2026-07-03 - Legacy Periscope (parsed q.Rubrics, token matching, hid ra
         </div>
         <div class="field">
           <label for="link-pin">Confirm your passcode / PIN</label>
-          <input id="link-pin" type="password" autocomplete="current-password" placeholder="Your Periscope PIN" required>
+          <div class="pw-wrap">
+            <input id="link-pin" type="password" autocomplete="current-password" placeholder="Your Periscope PIN" required>
+            <button type="button" class="pw-toggle" data-pw-toggle="link-pin" aria-label="Show passcode" aria-pressed="false"></button>
+          </div>
         </div>
         <div class="modal-actions">
           <button type="button" class="btn btn-secondary" data-close="link-modal">Cancel</button>
@@ -1600,6 +1645,15 @@ v1.0.6 - 2026-07-03 - Legacy Periscope (parsed q.Rubrics, token matching, hid ra
           showAlert(alertId, 'Use a passcode/PIN between 4 and 32 characters.', 'error');
           return;
         }
+        if (!isModal) {
+          const pinConfirm = ($('reg-pin-confirm').value || '').trim();
+          if (pinConfirm !== pin) {
+            showAlert(alertId, 'Passcodes do not match. Re-enter both fields carefully.', 'error');
+            updateRegPinMatchHint();
+            $('reg-pin-confirm').focus();
+            return;
+          }
+        }
         if (!sFn || !sLn || !sec) {
           showAlert(alertId, 'Enter the learner first name, last name, and section.', 'error');
           return;
@@ -1677,6 +1731,11 @@ v1.0.6 - 2026-07-03 - Legacy Periscope (parsed q.Rubrics, token matching, hid ra
           $('link-sfn').value = '';
           $('link-sln').value = '';
           $('link-sec').value = '';
+          if ($('reg-pin-confirm')) {
+            $('reg-pin-confirm').value = '';
+            $('reg-pin').value = '';
+            updateRegPinMatchHint();
+          }
           showToast('Request sent for teacher approval.');
           await refreshDashboard(true);
         } catch (err) {
@@ -1864,7 +1923,7 @@ v1.0.6 - 2026-07-03 - Legacy Periscope (parsed q.Rubrics, token matching, hid ra
         renderQuests(learner, d.quests || [], settings);
 
         const syncTxt = formatSyncTime(d.syncedAt);
-        $('last-synced-foot').textContent = syncTxt ? `Last updated ${syncTxt} • Periscope v2.0.0` : 'Periscope v2.0.0';
+        $('last-synced-foot').textContent = syncTxt ? `Last updated ${syncTxt} • Periscope v2.0.1` : 'Periscope v2.0.1';
 
         showView('dashboard');
       }
@@ -2192,8 +2251,48 @@ v1.0.6 - 2026-07-03 - Legacy Periscope (parsed q.Rubrics, token matching, hid ra
         }
       }
 
+      const EYE_OPEN_SVG = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>';
+      const EYE_OFF_SVG = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.94 17.94A10.94 10.94 0 0 1 12 19c-6.5 0-10-7-10-7a18.5 18.5 0 0 1 5.06-5.94"/><path d="M9.9 4.24A10.94 10.94 0 0 1 12 5c6.5 0 10 7 10 7a18.5 18.5 0 0 1-2.16 3.19"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
+
+      function updateRegPinMatchHint() {
+        const hint = $('reg-pin-match');
+        const p1 = $('reg-pin').value.trim();
+        const p2 = $('reg-pin-confirm').value.trim();
+        if (!hint) return;
+        if (!p2) {
+          hint.classList.add('hidden');
+          hint.textContent = '';
+          return;
+        }
+        hint.classList.remove('hidden', 'is-ok', 'is-err');
+        if (p1 === p2 && p1.length >= 4) {
+          hint.classList.add('is-ok');
+          hint.textContent = 'Passcodes match.';
+        } else if (p1 === p2) {
+          hint.classList.add('is-err');
+          hint.textContent = 'Passcodes match, but must be at least 4 characters.';
+        } else {
+          hint.classList.add('is-err');
+          hint.textContent = 'Passcodes do not match.';
+        }
+      }
+
       // Bind Events
       function bindEvents() {
+        document.querySelectorAll('[data-pw-toggle]').forEach((btn) => {
+          btn.innerHTML = EYE_OPEN_SVG;
+          btn.addEventListener('click', () => {
+            const inp = $(btn.dataset.pwToggle);
+            if (!inp) return;
+            const reveal = inp.type === 'password';
+            inp.type = reveal ? 'text' : 'password';
+            btn.setAttribute('aria-pressed', String(reveal));
+            btn.setAttribute('aria-label', reveal ? 'Hide passcode' : 'Show passcode');
+            btn.innerHTML = reveal ? EYE_OFF_SVG : EYE_OPEN_SVG;
+          });
+        });
+        $('reg-pin').addEventListener('input', updateRegPinMatchHint);
+        $('reg-pin-confirm').addEventListener('input', updateRegPinMatchHint);
         $('tab-login').addEventListener('click', () => switchAuthMode('login'));
         $('tab-register').addEventListener('click', () => switchAuthMode('register'));
         $('login-form').addEventListener('submit', handleLogin);
