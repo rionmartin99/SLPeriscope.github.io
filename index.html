@@ -1,1142 +1,2304 @@
-<!--
-CHANGELOG:
-v1.0.6 - 2026-07-03 11:34:00 - Fix - Quest Descriptions: Swapped empty q.Description lookup with q.Rubrics list criteria parsing (omitting point scores).
-v1.0.5 - 2026-07-03 11:31:00 - Fix - Spinner Layering: Increased loading spinner z-index to z-[60] to overlay link-another modals correctly.
-v1.0.4 - 2026-07-03 11:29:00 - Fix - User Experience Adjustments: Hid student rank and job, and updated all references of "Architect" to "teacher".
-v1.0.3 - 2026-07-03 11:24:00 - Fix - Section Key Case Sensitivity: Resolved lookup failure by matching systemData.hunters keys case-insensitively.
-v1.0.2 - 2026-07-03 11:20:00 - Fix - Smart Learner Lookup: Implemented case-insensitive token-matching for finding and link-normalizing student Learners.
--->
 <!DOCTYPE html>
 <html lang="en">
-
+<!--
+CHANGELOG:
+v2.0.0 - 2026-12-29 - Major Upgrade - Solo Leveling v2.6.x Sync & Installable PWA:
+  - Added full PWA support (manifest.json, sw.js, maskable/apple-touch PNG icons, install prompt, iOS Add-to-Home-Screen guide, offline snapshot cache & banner).
+  - Migrated to scoped parentToken + salted PIN auth (parentLookupLearner, submitParentPairRequest, parentLogin, getParentDashboard, logoutParent) with clear detection if backend patch is not yet deployed.
+  - Added full Attendance sheet dashboard (Present / Late / Excused / Absent counts, rate %, consecutive absence alert, filterable history).
+  - Aligned academic balance & checklist with v2.6.1 (active season + ongoing repeatable quests, pure raw_score weighted matrix via zero-dependency inline SVG, positive target bar, teacher note).
+  - Removed all external CDN dependencies (Tailwind, Chart.js, Google Fonts), fixed XSS vulnerabilities, and replaced fantasy chrome with a calm, high-contrast light/auto-dark parent portal.
+v1.0.6 - 2026-07-03 - Legacy Periscope (parsed q.Rubrics, token matching, hid rank/job).
+-->
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Periscope | Parent Portal</title>
-    <script src="https://cdn.tailwindcss.com"></script>
-    <!-- Chart.js for radar chart -->
-    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-    <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@700&family=Inter:wght@400;600;800&display=swap" rel="stylesheet">
-    <style>
-        body {
-            font-family: 'Inter', sans-serif;
-            background-color: #020617;
-            background-size: cover;
-            background-position: center;
-            background-attachment: fixed;
-        }
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>Periscope | Parent Portal</title>
+  <meta name="description" content="Monitor your learner's attendance, missing activities, and academic progress.">
+  <meta name="theme-color" content="#FFFFFF" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0B1220" media="(prefers-color-scheme: dark)">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Periscope">
+  <link rel="manifest" href="./manifest.json">
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png">
+  <style>
+    :root {
+      --bg: #F4F6FA;
+      --surface: #FFFFFF;
+      --surface-alt: #EDF1F7;
+      --border: #DCE3EE;
+      --border-strong: #C3CEDE;
+      --ink: #0F172A;
+      --ink-muted: #475569;
+      --ink-subtle: #64748B;
+      --accent: #1D4ED8;
+      --accent-hover: #1E40AF;
+      --accent-soft: #EFF6FF;
+      --accent-border: #BFDBFE;
+      --ok: #0F766E;
+      --ok-soft: #F0FDFA;
+      --ok-border: #99F6E4;
+      --warn: #B45309;
+      --warn-soft: #FFFBEB;
+      --warn-border: #FDE68A;
+      --danger: #B91C1C;
+      --danger-soft: #FEF2F2;
+      --danger-border: #FECACA;
+      --info: #4338CA;
+      --info-soft: #EEF2FF;
+      --info-border: #C7D2FE;
+      --grid-line: #CBD5E1;
+      --shadow-float: 0 18px 40px -12px rgba(15, 23, 42, 0.22);
+      --r-panel: 12px;
+      --r-ctrl: 8px;
+      --r-pill: 999px;
+      --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+      color-scheme: light dark;
+    }
 
-        .cinzel {
-            font-family: 'Cinzel', serif;
-        }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0B1220;
+        --surface: #121B2E;
+        --surface-alt: #1A2640;
+        --border: #24324D;
+        --border-strong: #334568;
+        --ink: #E6EDF7;
+        --ink-muted: #A9B8CF;
+        --ink-subtle: #8294B0;
+        --accent: #60A5FA;
+        --accent-hover: #93C5FD;
+        --accent-soft: rgba(59, 130, 246, 0.14);
+        --accent-border: rgba(96, 165, 250, 0.35);
+        --ok: #2DD4BF;
+        --ok-soft: rgba(20, 184, 166, 0.14);
+        --ok-border: rgba(45, 212, 191, 0.32);
+        --warn: #FBBF24;
+        --warn-soft: rgba(245, 158, 11, 0.14);
+        --warn-border: rgba(251, 191, 36, 0.35);
+        --danger: #F87171;
+        --danger-soft: rgba(239, 68, 68, 0.14);
+        --danger-border: rgba(248, 113, 113, 0.35);
+        --info: #A5B4FC;
+        --info-soft: rgba(99, 102, 241, 0.15);
+        --info-border: rgba(165, 180, 252, 0.35);
+        --grid-line: #2C3D5E;
+        --shadow-float: 0 20px 44px -10px rgba(0, 0, 0, 0.6);
+      }
+    }
 
-        /* Glassmorphism panels */
-        .glass-panel {
-            background: rgba(15, 23, 42, 0.65);
-            backdrop-filter: blur(12px);
-            border: 1px solid rgba(59, 130, 246, 0.15);
-            box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.5);
-        }
+    *, *::before, *::after { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; }
+    ::selection { background: var(--accent-soft); color: var(--ink); }
+    * { scrollbar-color: var(--border-strong) transparent; scrollbar-width: thin; }
 
-        .glass-panel:hover {
-            border-color: rgba(59, 130, 246, 0.3);
-            box-shadow: 0 0 20px rgba(59, 130, 246, 0.1);
-        }
+    body {
+      min-height: 100vh;
+      min-height: 100dvh;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      font-size: 15px;
+      line-height: 1.5;
+      color: var(--ink);
+      background: var(--bg);
+      display: flex;
+      flex-direction: column;
+      -webkit-font-smoothing: antialiased;
+    }
 
-        /* Spinner for loading state */
-        .loader {
-            border-top-color: #3b82f6;
-            animation: spinner 1.5s linear infinite;
-        }
+    .tabular { font-variant-numeric: tabular-nums; }
+    .hidden { display: none !important; }
+    .sr-only {
+      position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+      overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
+    }
 
-        @keyframes spinner {
-            0% { transform: rotate(0deg); }
-            100% { transform: rotate(360deg); }
-        }
+    :focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
 
-        .chart-container {
-            position: relative;
-            margin: auto;
-            height: 250px;
-            width: 250px;
-        }
+    /* Top Header */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding-top: env(safe-area-inset-top);
+    }
+    .topbar-inner {
+      max-width: 980px;
+      margin: 0 auto;
+      padding: 12px 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+    .brand-mark {
+      width: 30px;
+      height: 30px;
+      border-radius: 8px;
+      background: #0B162C;
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+    }
+    .brand-title {
+      font-size: 1rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      color: var(--ink);
+      line-height: 1.1;
+    }
+    .brand-sub {
+      font-size: 0.72rem;
+      color: var(--ink-subtle);
+      line-height: 1.2;
+    }
+    .topbar-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+    }
 
-        /* Modal transitions */
-        .animate-fade-in {
-            animation: fadeIn 0.25s ease-out forwards;
-        }
+    /* Desktop Top Tabs */
+    .desktop-nav {
+      display: none;
+      gap: 4px;
+      background: var(--surface-alt);
+      padding: 3px;
+      border-radius: var(--r-ctrl);
+    }
+    .desktop-nav button {
+      border: 0;
+      background: transparent;
+      color: var(--ink-muted);
+      font: inherit;
+      font-size: 0.82rem;
+      font-weight: 600;
+      padding: 6px 12px;
+      border-radius: 6px;
+      cursor: pointer;
+      transition: background 160ms var(--ease), color 160ms var(--ease);
+    }
+    .desktop-nav button[aria-selected="true"] {
+      background: var(--surface);
+      color: var(--ink);
+      border: 1px solid var(--border);
+    }
 
-        @keyframes fadeIn {
-            from { opacity: 0; transform: scale(0.95); }
-            to { opacity: 1; transform: scale(1); }
-        }
-    </style>
+    /* Main Container */
+    .main {
+      flex: 1;
+      width: 100%;
+      max-width: 560px;
+      margin: 0 auto;
+      padding: 16px 16px calc(86px + env(safe-area-inset-bottom));
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    @media (min-width: 900px) {
+      .main {
+        max-width: 980px;
+        padding: 24px 20px 36px;
+      }
+      .desktop-nav { display: flex; }
+      .bottom-nav { display: none !important; }
+      .overview-grid {
+        display: grid;
+        grid-template-columns: 1.05fr 0.95fr;
+        gap: 16px;
+        align-items: start;
+      }
+    }
+
+    /* Panels */
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--r-panel);
+      padding: 18px;
+    }
+    .panel-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+    .panel-title {
+      margin: 0;
+      font-size: 0.95rem;
+      font-weight: 700;
+      letter-spacing: -0.015em;
+      color: var(--ink);
+    }
+    .panel-meta {
+      font-size: 0.76rem;
+      color: var(--ink-subtle);
+      white-space: nowrap;
+    }
+
+    /* Buttons */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      font: inherit;
+      font-size: 0.85rem;
+      font-weight: 600;
+      padding: 9px 14px;
+      border-radius: var(--r-ctrl);
+      border: 1px solid transparent;
+      cursor: pointer;
+      transition: background 160ms var(--ease), border-color 160ms var(--ease), color 160ms var(--ease), opacity 160ms var(--ease);
+      text-decoration: none;
+      white-space: nowrap;
+    }
+    .btn:disabled { opacity: 0.55; cursor: not-allowed; }
+    .btn-primary {
+      background: var(--accent);
+      color: #FFFFFF;
+    }
+    @media (prefers-color-scheme: dark) {
+      .btn-primary { background: #2563EB; color: #FFFFFF; }
+      .btn-primary:hover:not(:disabled) { background: #1D4ED8; }
+    }
+    .btn-primary:hover:not(:disabled) { background: var(--accent-hover); }
+    .btn-secondary {
+      background: var(--surface);
+      color: var(--ink);
+      border-color: var(--border-strong);
+    }
+    .btn-secondary:hover:not(:disabled) { background: var(--surface-alt); }
+    .btn-ghost {
+      background: transparent;
+      color: var(--ink-muted);
+      padding: 7px 10px;
+    }
+    .btn-ghost:hover:not(:disabled) { background: var(--surface-alt); color: var(--ink); }
+    .btn-danger-ghost {
+      background: transparent;
+      color: var(--danger);
+      border-color: var(--danger-border);
+      padding: 6px 10px;
+      font-size: 0.78rem;
+    }
+    .btn-danger-ghost:hover:not(:disabled) { background: var(--danger-soft); }
+    .btn-sm { padding: 6px 10px; font-size: 0.78rem; }
+    .btn-block { width: 100%; padding: 11px 16px; }
+    .btn-icon {
+      width: 34px; height: 34px; padding: 0;
+      border-radius: var(--r-ctrl);
+      background: transparent;
+      border: 1px solid transparent;
+      color: var(--ink-muted);
+      display: inline-grid;
+      place-items: center;
+      cursor: pointer;
+    }
+    .btn-icon:hover { background: var(--surface-alt); color: var(--ink); }
+
+    /* Forms */
+    .field { display: flex; flex-direction: column; gap: 5px; }
+    .field label {
+      font-size: 0.8rem;
+      font-weight: 600;
+      color: var(--ink-muted);
+    }
+    .field input, .field select {
+      width: 100%;
+      font: inherit;
+      font-size: 0.92rem;
+      color: var(--ink);
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--r-ctrl);
+      padding: 10px 12px;
+      transition: border-color 150ms var(--ease);
+    }
+    .field input::placeholder { color: var(--ink-subtle); }
+    .field input:focus, .field select:focus {
+      outline: none;
+      border-color: var(--accent);
+    }
+    .field-hint { font-size: 0.75rem; color: var(--ink-subtle); }
+    .form-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+    @media (max-width: 380px) { .form-grid { grid-template-columns: 1fr; } }
+    .form-section-label {
+      font-size: 0.82rem;
+      font-weight: 700;
+      color: var(--ink);
+      padding-top: 8px;
+      border-top: 1px solid var(--border);
+      margin-top: 4px;
+    }
+    .stack { display: flex; flex-direction: column; gap: 12px; }
+    .stack-sm { display: flex; flex-direction: column; gap: 8px; }
+
+    /* Segmented Tabs */
+    .seg-tabs {
+      display: flex;
+      background: var(--surface-alt);
+      padding: 3px;
+      border-radius: var(--r-ctrl);
+      gap: 3px;
+    }
+    .seg-tab {
+      flex: 1;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--ink-muted);
+      font: inherit;
+      font-size: 0.84rem;
+      font-weight: 600;
+      padding: 8px 10px;
+      border-radius: 6px;
+      cursor: pointer;
+      transition: background 150ms var(--ease), color 150ms var(--ease);
+    }
+    .seg-tab[aria-selected="true"] {
+      background: var(--surface);
+      color: var(--ink);
+      border-color: var(--border);
+    }
+
+    /* Callouts & Banners */
+    .callout {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      padding: 12px 14px;
+      border-radius: var(--r-ctrl);
+      border: 1px solid var(--border);
+      font-size: 0.83rem;
+      line-height: 1.45;
+    }
+    .callout svg { flex-shrink: 0; margin-top: 2px; }
+    .callout-error { background: var(--danger-soft); border-color: var(--danger-border); color: var(--danger); }
+    .callout-warn { background: var(--warn-soft); border-color: var(--warn-border); color: var(--warn); }
+    .callout-ok { background: var(--ok-soft); border-color: var(--ok-border); color: var(--ok); }
+    .callout-info { background: var(--accent-soft); border-color: var(--accent-border); color: var(--ink); }
+    .callout strong { font-weight: 700; }
+
+    /* Auth Shell */
+    .auth-wrap {
+      max-width: 440px;
+      width: 100%;
+      margin: 8px auto 0;
+    }
+    .auth-intro {
+      margin: 0 0 16px;
+    }
+    .auth-intro h1 {
+      margin: 0 0 4px;
+      font-size: 1.35rem;
+      font-weight: 700;
+      letter-spacing: -0.025em;
+    }
+    .auth-intro p {
+      margin: 0;
+      font-size: 0.9rem;
+      color: var(--ink-muted);
+    }
+
+    /* Learner Switcher Strip */
+    .learner-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .learner-identity {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      min-width: 0;
+      flex: 1;
+    }
+    .avatar {
+      width: 48px;
+      height: 48px;
+      border-radius: 50%;
+      background: var(--accent-soft);
+      border: 1px solid var(--accent-border);
+      color: var(--accent);
+      font-size: 1.1rem;
+      font-weight: 700;
+      display: grid;
+      place-items: center;
+      overflow: hidden;
+      flex-shrink: 0;
+    }
+    .avatar img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .learner-name {
+      margin: 0;
+      font-size: 1.05rem;
+      font-weight: 700;
+      letter-spacing: -0.015em;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .learner-meta {
+      font-size: 0.8rem;
+      color: var(--ink-muted);
+    }
+    .learner-controls {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .learner-pills {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+      margin-top: 12px;
+      padding-top: 12px;
+      border-top: 1px solid var(--border);
+    }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      padding: 4px 10px;
+      border-radius: var(--r-pill);
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--ink-muted);
+    }
+    .pill-btn {
+      cursor: pointer;
+      font-family: inherit;
+      padding: 6px 12px;
+    }
+    .pill-btn[aria-pressed="true"] {
+      background: var(--accent-soft);
+      border-color: var(--accent-border);
+      color: var(--accent);
+    }
+    .pill-ok { background: var(--ok-soft); border-color: var(--ok-border); color: var(--ok); }
+    .pill-warn { background: var(--warn-soft); border-color: var(--warn-border); color: var(--warn); }
+    .pill-danger { background: var(--danger-soft); border-color: var(--danger-border); color: var(--danger); }
+    .pill-info { background: var(--info-soft); border-color: var(--info-border); color: var(--info); }
+    .pill-accent { background: var(--accent-soft); border-color: var(--accent-border); color: var(--accent); }
+
+    /* Hairline-divided summary strip */
+    .summary-strip {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      border: 1px solid var(--border);
+      border-radius: var(--r-ctrl);
+      overflow: hidden;
+      background: var(--surface);
+    }
+    .summary-cell {
+      padding: 10px 8px;
+      text-align: center;
+      min-width: 0;
+    }
+    .summary-cell + .summary-cell {
+      border-left: 1px solid var(--border);
+    }
+    .summary-val {
+      font-size: 1.2rem;
+      font-weight: 700;
+      line-height: 1.15;
+      letter-spacing: -0.02em;
+    }
+    .summary-lbl {
+      font-size: 0.72rem;
+      color: var(--ink-subtle);
+      margin-top: 2px;
+    }
+    .c-ok { color: var(--ok); }
+    .c-warn { color: var(--warn); }
+    .c-danger { color: var(--danger); }
+    .c-info { color: var(--info); }
+
+    /* Progress Bar */
+    .progress-track {
+      height: 8px;
+      border-radius: var(--r-pill);
+      background: var(--surface-alt);
+      overflow: hidden;
+    }
+    .progress-fill {
+      height: 100%;
+      border-radius: var(--r-pill);
+      background: var(--accent);
+      transition: width 260ms var(--ease);
+    }
+    .progress-fill.is-ok { background: var(--ok); }
+    .progress-fill.is-warn { background: var(--warn); }
+
+    /* Inline SVG Radar Matrix */
+    .matrix-wrap {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 12px;
+    }
+    .matrix-svg {
+      width: 100%;
+      max-width: 270px;
+      height: auto;
+      display: block;
+    }
+    .cat-rows {
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      padding-top: 12px;
+      border-top: 1px solid var(--border);
+    }
+    .cat-row-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      font-size: 0.82rem;
+      margin-bottom: 4px;
+      gap: 8px;
+    }
+    .cat-row-name { font-weight: 600; color: var(--ink); }
+    .cat-row-weight { font-size: 0.74rem; color: var(--ink-subtle); margin-left: 6px; font-weight: 400; }
+    .cat-row-val { font-weight: 700; color: var(--ink); }
+
+    /* Attendance Filter Chips & List */
+    .chip-row {
+      display: flex;
+      gap: 6px;
+      overflow-x: auto;
+      padding-bottom: 2px;
+      -webkit-overflow-scrolling: touch;
+    }
+    .chip {
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--ink-muted);
+      font: inherit;
+      font-size: 0.78rem;
+      font-weight: 600;
+      padding: 5px 11px;
+      border-radius: var(--r-pill);
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background 150ms var(--ease), color 150ms var(--ease), border-color 150ms var(--ease);
+    }
+    .chip[aria-pressed="true"] {
+      background: var(--ink);
+      border-color: var(--ink);
+      color: var(--surface);
+    }
+    .row-list {
+      display: flex;
+      flex-direction: column;
+      border-top: 1px solid var(--border);
+    }
+    .row-item {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 12px 2px;
+      border-bottom: 1px solid var(--border);
+    }
+    .row-item:last-child { border-bottom: 0; padding-bottom: 2px; }
+    .row-main { min-width: 0; flex: 1; }
+    .row-title { font-size: 0.88rem; font-weight: 600; color: var(--ink); }
+    .row-sub { font-size: 0.78rem; color: var(--ink-muted); margin-top: 2px; }
+    .row-note { font-size: 0.78rem; color: var(--ink-subtle); margin-top: 3px; }
+
+    /* Quest List */
+    .quest-item {
+      padding: 13px 0;
+      border-bottom: 1px solid var(--border);
+    }
+    .quest-item:last-child { border-bottom: 0; padding-bottom: 2px; }
+    .quest-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 10px;
+    }
+    .quest-title {
+      margin: 0;
+      font-size: 0.9rem;
+      font-weight: 600;
+      color: var(--ink);
+    }
+    .quest-badges {
+      display: flex;
+      gap: 5px;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+      flex-shrink: 0;
+    }
+    .badge {
+      font-size: 0.7rem;
+      font-weight: 600;
+      padding: 2px 7px;
+      border-radius: 5px;
+      border: 1px solid var(--border);
+      background: var(--surface-alt);
+      color: var(--ink-muted);
+      white-space: nowrap;
+    }
+    .badge-pt { background: var(--danger-soft); border-color: var(--danger-border); color: var(--danger); }
+    .badge-ex { background: var(--warn-soft); border-color: var(--warn-border); color: var(--warn); }
+    .badge-ww { background: var(--accent-soft); border-color: var(--accent-border); color: var(--accent); }
+    .badge-side { background: var(--ok-soft); border-color: var(--ok-border); color: var(--ok); }
+    .badge-ongoing { background: var(--info-soft); border-color: var(--info-border); color: var(--info); }
+    .criteria-list {
+      margin: 6px 0 0;
+      padding-left: 18px;
+      font-size: 0.8rem;
+      color: var(--ink-muted);
+    }
+    .criteria-list li { margin-top: 2px; }
+
+    /* Empty State */
+    .empty-state {
+      text-align: center;
+      padding: 26px 14px;
+      color: var(--ink-muted);
+      font-size: 0.86rem;
+    }
+    .empty-state strong { display: block; color: var(--ink); font-size: 0.92rem; margin-bottom: 4px; }
+
+    /* Teacher Note */
+    .teacher-note {
+      font-size: 0.88rem;
+      color: var(--ink);
+      background: var(--surface-alt);
+      padding: 12px 14px;
+      border-radius: var(--r-ctrl);
+      margin: 0;
+      white-space: pre-wrap;
+    }
+
+    /* Bottom Navigation (Mobile) */
+    .bottom-nav {
+      position: fixed;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      z-index: 40;
+      background: var(--surface);
+      border-top: 1px solid var(--border);
+      padding: 6px 8px calc(6px + env(safe-area-inset-bottom));
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 4px;
+    }
+    .bottom-nav button {
+      border: 0;
+      background: transparent;
+      color: var(--ink-subtle);
+      font: inherit;
+      font-size: 0.72rem;
+      font-weight: 600;
+      padding: 6px 4px;
+      border-radius: var(--r-ctrl);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 3px;
+      cursor: pointer;
+      transition: color 150ms var(--ease), background 150ms var(--ease);
+    }
+    .bottom-nav button[aria-selected="true"] {
+      color: var(--accent);
+      background: var(--accent-soft);
+    }
+
+    /* Modals */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 60;
+      background: rgba(15, 23, 42, 0.56);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+    .modal-card {
+      width: 100%;
+      max-width: 400px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--r-panel);
+      padding: 20px;
+      box-shadow: var(--shadow-float);
+      max-height: 90vh;
+      overflow-y: auto;
+    }
+    .modal-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+    .modal-head h2 {
+      margin: 0;
+      font-size: 1.05rem;
+      font-weight: 700;
+      letter-spacing: -0.015em;
+    }
+    .confirm-learner-box {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 12px;
+      border: 1px solid var(--border);
+      border-radius: var(--r-ctrl);
+      background: var(--surface-alt);
+      margin: 12px 0;
+    }
+    .modal-actions {
+      display: flex;
+      gap: 8px;
+      margin-top: 14px;
+    }
+    .modal-actions .btn { flex: 1; }
+
+    /* Loading Overlay */
+    .loader-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 80;
+      background: rgba(11, 18, 32, 0.45);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+    .loader-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--r-panel);
+      padding: 18px 22px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      box-shadow: var(--shadow-float);
+      font-size: 0.88rem;
+      font-weight: 600;
+      color: var(--ink);
+    }
+    .spinner {
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      border: 2px solid var(--border-strong);
+      border-top-color: var(--accent);
+      animation: spin 0.75s linear infinite;
+      flex-shrink: 0;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* Toast */
+    .toast {
+      position: fixed;
+      left: 50%;
+      bottom: calc(82px + env(safe-area-inset-bottom));
+      transform: translateX(-50%);
+      z-index: 75;
+      background: var(--ink);
+      color: var(--surface);
+      padding: 10px 16px;
+      border-radius: var(--r-ctrl);
+      font-size: 0.83rem;
+      font-weight: 600;
+      box-shadow: var(--shadow-float);
+      max-width: calc(100vw - 32px);
+      text-align: center;
+    }
+    @media (min-width: 900px) {
+      .toast { bottom: 24px; }
+    }
+
+    /* Footer note */
+    .sync-foot {
+      text-align: center;
+      font-size: 0.74rem;
+      color: var(--ink-subtle);
+      padding-top: 6px;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        transition-duration: 0.01ms !important;
+      }
+    }
+  </style>
 </head>
+<body>
 
-<body class="min-h-screen text-slate-100 flex flex-col justify-between">
-
-    <!-- Top Navigation Header -->
-    <header class="bg-slate-950/80 border-b border-slate-800 p-4 sticky top-0 z-50 backdrop-blur-md shadow-md">
-        <div class="max-w-md mx-auto flex justify-between items-center">
-            <div class="flex items-center gap-2">
-                <span class="text-blue-500 text-xl font-bold tracking-wider">📡</span>
-                <h1 class="text-lg font-black text-white tracking-widest cinzel">PERISCOPE</h1>
-            </div>
-            <div id="logout-btn-container" class="hidden">
-                <button onclick="logoutParent()" class="text-xs font-bold text-red-400 hover:text-red-300 bg-red-950/30 hover:bg-red-900/20 border border-red-500/20 px-3 py-1.5 rounded transition-all">
-                    Sign Out
-                </button>
-            </div>
+  <!-- Header -->
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+            <circle cx="12" cy="12" r="8" stroke="#60A5FA" stroke-width="2"/>
+            <circle cx="12" cy="12" r="3" fill="#F8FAFC"/>
+            <path d="M12 2v3M12 19v3M2 12h3M19 12h3" stroke="#93C5FD" stroke-width="1.8" stroke-linecap="round"/>
+          </svg>
         </div>
-    </header>
-
-    <!-- Main Content Area -->
-    <main class="flex-grow w-full max-w-md mx-auto p-4 flex flex-col justify-start gap-6 relative">
-
-        <!-- LOADING SPINNER OVERLAY -->
-        <div id="loading-spinner" class="fixed inset-0 bg-slate-950/90 z-[60] flex flex-col items-center justify-center hidden">
-            <div class="loader ease-linear rounded-full border-4 border-t-4 border-slate-700 h-10 w-10 mb-4"></div>
-            <p id="loading-message" class="text-sm font-mono text-blue-400 tracking-wider">Synchronizing System Data...</p>
+        <div>
+          <div class="brand-title">Periscope</div>
+          <div class="brand-sub" id="header-sub">Parent Portal</div>
         </div>
+      </div>
 
-        <!-- AUTHENTICATION CONTAINER (Login / Register) -->
-        <div id="auth-container" class="glass-panel rounded-xl p-6 space-y-6">
-            <!-- Tabs to toggle login and register -->
-            <div class="flex border-b border-slate-800 pb-2">
-                <button onclick="toggleAuthMode('login')" id="auth-tab-login" class="flex-1 text-center font-bold text-sm tracking-wider uppercase text-blue-400 border-b-2 border-blue-500 pb-2 transition-all">
-                    Login
-                </button>
-                <button onclick="toggleAuthMode('register')" id="auth-tab-register" class="flex-1 text-center font-bold text-sm tracking-wider uppercase text-slate-400 pb-2 transition-all">
-                    Register
-                </button>
-            </div>
+      <!-- Desktop Tabs -->
+      <nav class="desktop-nav hidden" id="desktop-nav" role="tablist" aria-label="Dashboard sections">
+        <button type="button" role="tab" data-tab="overview" aria-selected="true">Overview</button>
+        <button type="button" role="tab" data-tab="attendance" aria-selected="false">Attendance</button>
+        <button type="button" role="tab" data-tab="quests" aria-selected="false">Activities</button>
+      </nav>
 
-            <!-- LOGIN VIEW -->
-            <form id="login-form" onsubmit="handleLoginSubmit(event)" class="space-y-4">
-                <p class="text-xs text-slate-400">Log in with your registered parent credentials. Your Last Name serves as your password.</p>
-                <div>
-                    <label class="block text-[10px] text-slate-400 uppercase tracking-widest font-bold mb-1">First Name</label>
-                    <input type="text" id="login-parent-first-name" placeholder="Enter First Name" required class="w-full bg-slate-900/80 border border-slate-700 rounded p-2.5 text-sm text-white focus:outline-none focus:border-blue-500 font-semibold">
-                </div>
-                <div>
-                    <label class="block text-[10px] text-slate-400 uppercase tracking-widest font-bold mb-1">Last Name (Password)</label>
-                    <input type="password" id="login-parent-last-name" placeholder="Enter Last Name" required class="w-full bg-slate-900/80 border border-slate-700 rounded p-2.5 text-sm text-white focus:outline-none focus:border-blue-500 font-semibold">
-                </div>
-                <button type="submit" class="w-full bg-blue-700 hover:bg-blue-600 text-white font-bold py-3 rounded text-xs uppercase tracking-wider transition-all shadow-md mt-2">
-                    Access Portal
-                </button>
-            </form>
+      <div class="topbar-actions">
+        <button type="button" id="install-btn" class="btn btn-secondary btn-sm hidden">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>
+          Install
+        </button>
+        <button type="button" id="refresh-btn" class="btn-icon hidden" aria-label="Refresh data" title="Refresh data">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"/><path d="M21 3v5h-5"/></svg>
+        </button>
+        <button type="button" id="signout-btn" class="btn btn-danger-ghost hidden">Sign out</button>
+      </div>
+    </div>
+  </header>
 
-            <!-- REGISTER VIEW -->
-            <form id="register-form" onsubmit="handleRegisterSubmit(event)" class="space-y-4 hidden">
-                <p class="text-xs text-slate-400">Request pairing links with a student Learner. A parent can register up to 3 Learners.</p>
-                
-                <div class="border-b border-slate-800 pb-3">
-                    <span class="text-xs font-bold text-blue-400 uppercase tracking-wider">Parent Information</span>
-                </div>
-                <div class="grid grid-cols-2 gap-2">
-                    <div>
-                        <label class="block text-[10px] text-slate-400 uppercase tracking-widest font-bold mb-1">First Name</label>
-                        <input type="text" id="reg-parent-first-name" placeholder="First Name" required class="w-full bg-slate-900/80 border border-slate-700 rounded p-2.5 text-sm text-white focus:outline-none focus:border-blue-500 font-semibold">
-                    </div>
-                    <div>
-                        <label class="block text-[10px] text-slate-400 uppercase tracking-widest font-bold mb-1">Last Name</label>
-                        <input type="text" id="reg-parent-last-name" placeholder="Last Name" required class="w-full bg-slate-900/80 border border-slate-700 rounded p-2.5 text-sm text-white focus:outline-none focus:border-blue-500 font-semibold">
-                    </div>
-                </div>
+  <main class="main">
 
-                <div class="border-b border-slate-800 pt-2 pb-3">
-                    <span class="text-xs font-bold text-blue-400 uppercase tracking-wider">Learner (Student) Details</span>
-                </div>
-                <div class="grid grid-cols-2 gap-2">
-                    <div>
-                        <label class="block text-[10px] text-slate-400 uppercase tracking-widest font-bold mb-1">First Name</label>
-                        <input type="text" id="reg-student-first-name" placeholder="First Name" required class="w-full bg-slate-900/80 border border-slate-700 rounded p-2.5 text-sm text-white focus:outline-none focus:border-blue-500 font-semibold">
-                    </div>
-                    <div>
-                        <label class="block text-[10px] text-slate-400 uppercase tracking-widest font-bold mb-1">Last Name</label>
-                        <input type="text" id="reg-student-last-name" placeholder="Last Name" required class="w-full bg-slate-900/80 border border-slate-700 rounded p-2.5 text-sm text-white focus:outline-none focus:border-blue-500 font-semibold">
-                    </div>
-                </div>
-                <div>
-                    <label class="block text-[10px] text-slate-400 uppercase tracking-widest font-bold mb-1">Guild / Section</label>
-                    <input type="text" id="reg-student-section" placeholder="e.g. Guild-A or Section-B" required class="w-full bg-slate-900/80 border border-slate-700 rounded p-2.5 text-sm text-white focus:outline-none focus:border-blue-500 font-semibold">
-                </div>
+    <!-- Offline Banner -->
+    <div id="offline-banner" class="callout callout-warn hidden" role="status">
+      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 1l22 22"/><path d="M16.72 11.06A10.94 10.94 0 0 1 19 12.55"/><path d="M5 12.55a10.94 10.94 0 0 1 5.17-2.39"/><path d="M10.71 5.05A16 16 0 0 1 22.58 9"/><path d="M1.42 9a15.91 15.91 0 0 1 4.7-2.88"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><line x1="12" y1="20" x2="12.01" y2="20"/></svg>
+      <div><strong>You are offline.</strong> Showing the last saved report from this device. Updates resume when reconnected.</div>
+    </div>
 
-                <button type="submit" class="w-full bg-blue-700 hover:bg-blue-600 text-white font-bold py-3 rounded text-xs uppercase tracking-wider transition-all shadow-md mt-2">
-                    Verify & Submit Request
-                </button>
-            </form>
+    <!-- Backend Compatibility Banner -->
+    <div id="backend-notice" class="callout callout-warn hidden" role="alert">
+      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>
+      <div id="backend-notice-text"></div>
+    </div>
 
-            <div id="feedback-alert" class="hidden p-3 rounded text-xs text-center border font-semibold"></div>
+    <!-- AUTH VIEW -->
+    <section id="view-auth" class="auth-wrap">
+      <div class="auth-intro">
+        <h1>Follow your learner's school progress</h1>
+        <p>Check daily attendance, absence alerts, and pending activities in one place.</p>
+      </div>
+
+      <div class="panel stack">
+        <div class="seg-tabs" role="tablist" aria-label="Account access">
+          <button type="button" class="seg-tab" id="tab-login" role="tab" aria-selected="true">Sign in</button>
+          <button type="button" class="seg-tab" id="tab-register" role="tab" aria-selected="false">Request link</button>
         </div>
 
-        <!-- PENDING SCREEN VIEW -->
-        <div id="pending-container" class="glass-panel rounded-xl p-6 text-center space-y-4 hidden">
-            <span class="text-4xl">⏳</span>
-            <h2 class="text-lg font-bold text-yellow-400 cinzel">Pairing Approval Pending</h2>
-            <p class="text-sm text-slate-300">Your pairing request has been submitted to the teacher.</p>
-            <p class="text-xs text-slate-500">Access to learner data will be active immediately once approved.</p>
-            <button onclick="checkDatabaseStatus()" class="w-full bg-slate-800 hover:bg-slate-700 border border-slate-600 py-2.5 text-xs rounded uppercase font-bold tracking-wider transition-all mt-4">
-                Refresh Status
+        <div id="auth-alert" class="callout hidden" role="alert"></div>
+
+        <!-- Sign In Form -->
+        <form id="login-form" class="stack" novalidate>
+          <div class="form-grid">
+            <div class="field">
+              <label for="login-fn">First name</label>
+              <input id="login-fn" type="text" autocomplete="given-name" placeholder="Juan" required>
+            </div>
+            <div class="field">
+              <label for="login-ln">Last name</label>
+              <input id="login-ln" type="text" autocomplete="family-name" placeholder="Dela Cruz" required>
+            </div>
+          </div>
+          <div class="field">
+            <label for="login-pin">Passcode / PIN</label>
+            <input id="login-pin" type="password" autocomplete="current-password" placeholder="Enter your 4–32 character PIN" required>
+            <span class="field-hint">Forgot your PIN? Ask your learner's teacher to reset it.</span>
+          </div>
+          <button type="submit" class="btn btn-primary btn-block" id="login-submit">Sign in to portal</button>
+        </form>
+
+        <!-- Register / Request Pairing Form -->
+        <form id="register-form" class="stack hidden" novalidate>
+          <div class="form-section-label" style="border-top:0;padding-top:0;margin-top:0;">Parent or guardian</div>
+          <div class="form-grid">
+            <div class="field">
+              <label for="reg-pfn">First name</label>
+              <input id="reg-pfn" type="text" autocomplete="given-name" placeholder="Maria" required>
+            </div>
+            <div class="field">
+              <label for="reg-pln">Last name</label>
+              <input id="reg-pln" type="text" autocomplete="family-name" placeholder="Dela Cruz" required>
+            </div>
+          </div>
+          <div class="field">
+            <label for="reg-pin">Create a passcode / PIN</label>
+            <input id="reg-pin" type="password" autocomplete="new-password" minlength="4" maxlength="32" placeholder="4 to 32 characters" required>
+            <span class="field-hint">Used every time you sign in on this or another phone.</span>
+          </div>
+
+          <div class="form-section-label">Learner details</div>
+          <div class="form-grid">
+            <div class="field">
+              <label for="reg-sfn">Learner first name</label>
+              <input id="reg-sfn" type="text" placeholder="First name" required>
+            </div>
+            <div class="field">
+              <label for="reg-sln">Learner last name</label>
+              <input id="reg-sln" type="text" placeholder="Last name" required>
+            </div>
+          </div>
+          <div class="field">
+            <label for="reg-sec">Section</label>
+            <input id="reg-sec" type="text" placeholder="Example: STE-9A" required>
+          </div>
+          <button type="submit" class="btn btn-primary btn-block" id="reg-submit">Find learner and continue</button>
+        </form>
+      </div>
+
+      <p class="sync-foot">Periscope v2.0.0 &bull; Install this app from your browser menu for quick phone access.</p>
+    </section>
+
+    <!-- PENDING VIEW (No approved learners yet) -->
+    <section id="view-pending" class="auth-wrap hidden">
+      <div class="panel stack">
+        <div>
+          <h1 class="panel-title" style="font-size:1.15rem;margin-bottom:4px;">Approval pending</h1>
+          <p style="margin:0;font-size:0.88rem;color:var(--ink-muted);">Your pairing request is waiting for the teacher to confirm it. Reports will appear automatically once approved.</p>
+        </div>
+        <div id="pending-list" class="row-list"></div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button type="button" id="pending-refresh-btn" class="btn btn-primary" style="flex:1;">Check status</button>
+          <button type="button" id="pending-link-btn" class="btn btn-secondary">Link another</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- DASHBOARD VIEW -->
+    <section id="view-dashboard" class="stack hidden">
+
+      <!-- Learner Header & Switcher -->
+      <div class="panel">
+        <div class="learner-bar">
+          <div class="learner-identity">
+            <div class="avatar" id="learner-avatar" aria-hidden="true">L</div>
+            <div style="min-width:0;">
+              <h1 class="learner-name" id="learner-name">--</h1>
+              <div class="learner-meta"><span id="learner-section">--</span> &middot; <span id="season-label">Active term</span></div>
+            </div>
+          </div>
+          <div class="learner-controls">
+            <button type="button" id="link-another-btn" class="btn btn-secondary btn-sm">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+              Add learner
             </button>
+          </div>
         </div>
+        <div id="learner-pills" class="learner-pills hidden" role="group" aria-label="Switch learner"></div>
+      </div>
 
-        <!-- MAIN DASHBOARD VIEW -->
-        <div id="dashboard-container" class="space-y-6 hidden">
+      <!-- Pending / Declined Extra Requests Banner -->
+      <div id="extra-pairs-box" class="callout callout-info hidden"></div>
 
-            <!-- Learner Profile Switcher and Details Header -->
-            <div class="glass-panel rounded-xl p-4 flex flex-col gap-4">
-                <div class="flex justify-between items-center">
-                    <span class="text-xs text-slate-400 uppercase font-bold tracking-widest">Active Learner</span>
-                    <select id="learner-selector" onchange="switchLearner(this.value)" class="bg-slate-900 border border-slate-700 rounded p-1.5 text-xs text-blue-400 font-bold focus:outline-none">
-                        <!-- Options injected dynamically -->
-                    </select>
-                </div>
-                
-                <!-- Learner Info Card -->
-                <div class="flex items-center gap-4 border-t border-slate-800/80 pt-4">
-                    <div id="learner-avatar" class="w-16 h-16 rounded-full bg-slate-950 border-2 border-blue-500/40 flex items-center justify-center text-xl font-bold cinzel text-blue-400 overflow-hidden">
-                        L
-                    </div>
-                    <div class="flex-grow">
-                        <h2 id="learner-name" class="text-lg font-bold text-white tracking-wide">--</h2>
-                        <div class="flex items-center gap-2 mt-0.5">
-                            <span id="learner-rank" class="hidden">E-RANK</span>
-                            <span id="learner-section" class="text-[10px] text-slate-400 font-bold uppercase tracking-widest">--</span>
-                        </div>
-                        <p id="learner-job" class="hidden">Job: --</p>
-                    </div>
-                </div>
+      <!-- Consecutive Absence Warning (shown only when absStreak > 0) -->
+      <div id="absence-alert-banner" class="callout callout-error hidden" role="alert">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>
+        <div id="absence-alert-text"></div>
+      </div>
 
-                <!-- Add another student request -->
-                <div id="link-another-container" class="border-t border-slate-800/80 pt-3 flex justify-end">
-                    <button onclick="showLinkAnotherForm()" class="text-[10px] font-bold text-blue-400 hover:text-blue-300 flex items-center gap-1">
-                        + Link Another Learner
-                    </button>
+      <!-- TAB: OVERVIEW -->
+      <div id="tab-panel-overview" class="stack">
+        <div class="overview-grid">
+          <div class="stack">
+            <!-- Attendance Summary Card -->
+            <div class="panel stack">
+              <div class="panel-header" style="margin-bottom:0;">
+                <h2 class="panel-title">Attendance summary</h2>
+                <span class="pill tabular" id="ov-att-rate">--%</span>
+              </div>
+              <div class="summary-strip tabular">
+                <div class="summary-cell">
+                  <div class="summary-val c-ok" id="ov-count-p">0</div>
+                  <div class="summary-lbl">Present</div>
                 </div>
+                <div class="summary-cell">
+                  <div class="summary-val c-warn" id="ov-count-l">0</div>
+                  <div class="summary-lbl">Late</div>
+                </div>
+                <div class="summary-cell">
+                  <div class="summary-val c-info" id="ov-count-e">0</div>
+                  <div class="summary-lbl">Excused</div>
+                </div>
+                <div class="summary-cell">
+                  <div class="summary-val c-danger" id="ov-count-a">0</div>
+                  <div class="summary-lbl">Absent</div>
+                </div>
+              </div>
+              <div id="ov-recent-att"></div>
+              <button type="button" class="btn btn-secondary btn-sm" data-goto-tab="attendance" style="align-self:flex-start;">View full attendance log</button>
             </div>
 
-            <!-- KSW RADAR TRIANGLE CHART CARD -->
-            <div class="glass-panel rounded-xl p-6 flex flex-col items-center">
-                <div class="w-full flex justify-between items-center mb-4 border-b border-slate-800 pb-2">
-                    <h3 class="text-xs font-black uppercase text-slate-400 tracking-widest">KSW Performance Balanced Matrix</h3>
-                    <span class="text-[10px] text-blue-500 font-bold tracking-wider font-mono">Radar View</span>
-                </div>
-                <!-- Radar canvas -->
-                <div class="chart-container">
-                    <canvas id="ksw-chart"></canvas>
-                </div>
-                <div class="w-full grid grid-cols-3 gap-2 mt-4 pt-2 border-t border-slate-800/60 text-center">
-                    <div class="text-[9px] font-bold text-blue-400">Written Works</div>
-                    <div class="text-[9px] font-bold text-red-400">Performance Task</div>
-                    <div class="text-[9px] font-bold text-yellow-400">Summative/Term Exam</div>
-                </div>
+            <!-- Academic Milestone / Target -->
+            <div class="panel stack-sm" id="target-panel">
+              <div class="panel-header" style="margin-bottom:2px;">
+                <h2 class="panel-title" id="target-title">Term progress</h2>
+                <span class="panel-meta tabular" id="target-score">--</span>
+              </div>
+              <div class="progress-track">
+                <div class="progress-fill" id="target-fill" style="width:0%"></div>
+              </div>
+              <p style="margin:2px 0 0;font-size:0.8rem;color:var(--ink-muted);" id="target-note">Progress reflects raw academic scores only.</p>
             </div>
 
-            <!-- ABSENCE REPORT CARD -->
-            <div class="glass-panel rounded-xl p-5">
-                <div class="flex justify-between items-center mb-4 border-b border-slate-800 pb-2">
-                    <h3 class="text-xs font-black uppercase text-slate-400 tracking-widest">Learner Absence Log</h3>
-                    <span id="absence-count-badge" class="bg-red-950/40 text-red-400 border border-red-900 text-[10px] px-2 py-0.5 rounded font-black font-mono">0 Logged</span>
-                </div>
-                <div id="absence-list" class="space-y-2 max-h-36 overflow-y-auto">
-                    <!-- Absence items injected dynamically -->
-                </div>
+            <!-- Teacher Note (shown when present) -->
+            <div class="panel stack-sm hidden" id="teacher-note-panel">
+              <h2 class="panel-title">Teacher's note</h2>
+              <p class="teacher-note" id="teacher-note-text"></p>
+            </div>
+          </div>
+
+          <div class="stack">
+            <!-- Academic Balance Matrix (Zero-dependency Inline SVG) -->
+            <div class="panel">
+              <div class="panel-header">
+                <h2 class="panel-title">Academic balance</h2>
+                <span class="panel-meta">Raw scores only</span>
+              </div>
+              <div class="matrix-wrap">
+                <div id="matrix-svg-host" style="width:100%;display:flex;justify-content:center;"></div>
+                <div class="cat-rows" id="cat-rows"></div>
+              </div>
             </div>
 
-            <!-- QUEST WORK STATUS TRACKER -->
-            <div class="space-y-4">
-                <div class="flex border-b border-slate-800 pb-1">
-                    <button onclick="switchQuestTab('active')" id="quest-tab-active" class="flex-1 text-center font-bold text-xs tracking-wider uppercase text-blue-400 border-b-2 border-blue-500 pb-2 transition-all">
-                        Active Quests
-                    </button>
-                    <button onclick="switchQuestTab('completed')" id="quest-tab-completed" class="flex-1 text-center font-bold text-xs tracking-wider uppercase text-slate-400 pb-2 transition-all">
-                        Completed Quests
-                    </button>
-                </div>
-
-                <!-- Quest rows wrapper -->
-                <div id="quest-list-wrapper" class="space-y-2 max-h-[350px] overflow-y-auto pr-1">
-                    <!-- Quests injected dynamically -->
-                </div>
+            <!-- Quick Pending Activities Preview -->
+            <div class="panel stack-sm">
+              <div class="panel-header" style="margin-bottom:0;">
+                <h2 class="panel-title">Next activities to finish</h2>
+                <span class="pill pill-warn tabular" id="ov-pending-badge">0 pending</span>
+              </div>
+              <div id="ov-pending-list"></div>
+              <button type="button" class="btn btn-secondary btn-sm" data-goto-tab="quests" style="align-self:flex-start;">Open full checklist</button>
             </div>
-
+          </div>
         </div>
+      </div>
 
-    </main>
+      <!-- TAB: ATTENDANCE -->
+      <div id="tab-panel-attendance" class="stack hidden">
+        <div class="panel stack">
+          <div class="panel-header" style="margin-bottom:0;">
+            <h2 class="panel-title">Attendance history</h2>
+            <span class="pill tabular" id="att-rate-pill">--% attendance</span>
+          </div>
 
-    <!-- Footer -->
-    <footer class="bg-slate-950 border-t border-slate-800 p-4 mt-8">
-        <div class="max-w-md mx-auto text-center space-y-1">
-            <p class="text-[10px] text-slate-500 font-mono">System Status: Online</p>
-            <p class="text-[9px] text-slate-600 font-medium">Periscope Portal v1.0.1 &copy; 2026. All rights reserved.</p>
+          <div class="summary-strip tabular">
+            <div class="summary-cell">
+              <div class="summary-val c-ok" id="att-count-p">0</div>
+              <div class="summary-lbl">Present</div>
+            </div>
+            <div class="summary-cell">
+              <div class="summary-val c-warn" id="att-count-l">0</div>
+              <div class="summary-lbl">Late</div>
+            </div>
+            <div class="summary-cell">
+              <div class="summary-val c-info" id="att-count-e">0</div>
+              <div class="summary-lbl">Excused</div>
+            </div>
+            <div class="summary-cell">
+              <div class="summary-val c-danger" id="att-count-a">0</div>
+              <div class="summary-lbl">Absent</div>
+            </div>
+          </div>
+
+          <div class="chip-row" role="group" aria-label="Filter attendance">
+            <button type="button" class="chip" data-att-filter="ALL" aria-pressed="true">All</button>
+            <button type="button" class="chip" data-att-filter="A" aria-pressed="false">Absent</button>
+            <button type="button" class="chip" data-att-filter="L" aria-pressed="false">Late</button>
+            <button type="button" class="chip" data-att-filter="E" aria-pressed="false">Excused</button>
+            <button type="button" class="chip" data-att-filter="P" aria-pressed="false">Present</button>
+          </div>
+
+          <div id="att-list" class="row-list"></div>
         </div>
-    </footer>
+      </div>
 
-    <!-- CONFIRM LEARNER MODAL -->
-    <div id="confirm-learner-modal" class="fixed inset-0 bg-black/85 hidden items-center justify-center z-50 backdrop-blur-sm p-4">
-        <div class="glass-panel w-full max-w-sm rounded-xl p-6 space-y-6 text-center animate-fade-in">
-            <div class="space-y-2">
-                <span class="text-3xl">🔍</span>
-                <h3 class="text-xs font-bold text-slate-400 uppercase tracking-widest">Learner Found</h3>
-                <h2 class="text-xl font-bold text-white cinzel tracking-wide">Confirm Learner Link</h2>
-            </div>
-            
-            <!-- Matched Learner Detail Card -->
-            <div class="bg-slate-900/80 border border-blue-500/20 rounded-lg p-4 flex items-center gap-4 text-left">
-                <div id="confirm-learner-avatar" class="w-12 h-12 rounded-full bg-slate-950 border border-blue-500/30 flex items-center justify-center text-lg font-bold cinzel text-blue-400 overflow-hidden">
-                    L
-                </div>
-                <div class="flex-grow">
-                    <h4 id="confirm-learner-name" class="text-sm font-bold text-white tracking-wide">Sung Jin-Woo</h4>
-                    <div class="flex gap-2 mt-0.5">
-                        <span id="confirm-learner-rank" class="hidden">E-RANK</span>
-                        <span id="confirm-learner-section" class="text-[9px] font-bold text-slate-400 uppercase tracking-wider">AH-JIN</span>
-                    </div>
-                    <p id="confirm-learner-job" class="hidden">Job: Assassin</p>
-                </div>
-            </div>
+      <!-- TAB: ACTIVITIES / QUESTS -->
+      <div id="tab-panel-quests" class="stack hidden">
+        <div class="panel stack">
+          <div class="panel-header" style="margin-bottom:0;">
+            <h2 class="panel-title">Term activities</h2>
+            <span class="panel-meta tabular" id="quest-summary-meta">Active term</span>
+          </div>
 
-            <p class="text-xs text-slate-400 leading-relaxed">Is this the correct student you would like to monitor? Once confirmed, a pairing request will be sent to the teacher.</p>
+          <div class="seg-tabs" role="tablist" aria-label="Activity status">
+            <button type="button" class="seg-tab" id="qtab-pending" role="tab" aria-selected="true">Pending</button>
+            <button type="button" class="seg-tab" id="qtab-completed" role="tab" aria-selected="false">Completed</button>
+          </div>
 
-            <div class="flex gap-3">
-                <button onclick="cancelLearnerConfirm()" class="flex-1 bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold py-2.5 rounded text-xs uppercase tracking-wider transition-all border border-slate-700">
-                    Cancel
-                </button>
-                <button onclick="submitConfirmedPairingRequest()" class="flex-grow bg-blue-700 hover:bg-blue-600 text-white font-bold py-2.5 rounded text-xs uppercase tracking-wider transition-all shadow-md">
-                    Yes, Link Learner
-                </button>
-            </div>
+          <div id="quest-list"></div>
         </div>
+      </div>
+
+      <p class="sync-foot tabular" id="last-synced-foot">Periscope v2.0.0</p>
+    </section>
+
+  </main>
+
+  <!-- Mobile Bottom Navigation -->
+  <nav class="bottom-nav hidden" id="bottom-nav" role="tablist" aria-label="Dashboard sections">
+    <button type="button" role="tab" data-tab="overview" aria-selected="true">
+      <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/></svg>
+      Overview
+    </button>
+    <button type="button" role="tab" data-tab="attendance" aria-selected="false">
+      <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/><path d="m9 16 2 2 4-4"/></svg>
+      Attendance
+    </button>
+    <button type="button" role="tab" data-tab="quests" aria-selected="false">
+      <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+      Activities
+    </button>
+  </nav>
+
+  <!-- MODAL: Confirm Learner -->
+  <div id="confirm-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="confirm-modal-title">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h2 id="confirm-modal-title">Confirm learner link</h2>
+        <button type="button" class="btn-icon" data-close="confirm-modal" aria-label="Close">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <p style="margin:0;font-size:0.86rem;color:var(--ink-muted);">Is this the learner you want to monitor? The teacher will approve this link before records appear.</p>
+      <div class="confirm-learner-box">
+        <div class="avatar" id="confirm-avatar">L</div>
+        <div style="min-width:0;">
+          <div style="font-weight:700;font-size:0.95rem;" id="confirm-name">--</div>
+          <div style="font-size:0.8rem;color:var(--ink-muted);" id="confirm-section">--</div>
+        </div>
+      </div>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-secondary" data-close="confirm-modal">Cancel</button>
+        <button type="button" class="btn btn-primary" id="confirm-submit-btn">Send request</button>
+      </div>
     </div>
+  </div>
 
-    <!-- LINK ANOTHER LEARNER MODAL -->
-    <div id="link-modal" class="fixed inset-0 bg-black/80 hidden items-center justify-center z-50 backdrop-blur-sm p-4">
-        <div class="glass-panel w-full max-w-sm rounded-xl p-6 space-y-4">
-            <div class="flex justify-between items-center border-b border-slate-800 pb-2">
-                <h3 class="text-sm font-bold text-white cinzel">Link Another Learner</h3>
-                <button onclick="closeLinkAnotherModal()" class="text-slate-400 hover:text-white text-lg font-bold">&times;</button>
-            </div>
-            
-            <form onsubmit="handleLinkAnotherSubmit(event)" class="space-y-4">
-                <p class="text-[11px] text-slate-400">Request pairing link with an additional student Learner. Max 3 Learners total.</p>
-                <div class="grid grid-cols-2 gap-2">
-                    <div>
-                        <label class="block text-[9px] text-slate-400 uppercase tracking-widest font-bold mb-1">First Name</label>
-                        <input type="text" id="link-student-first-name" placeholder="First Name" required class="w-full bg-slate-900/80 border border-slate-700 rounded p-2 text-xs text-white focus:outline-none focus:border-blue-500 font-semibold">
-                    </div>
-                    <div>
-                        <label class="block text-[9px] text-slate-400 uppercase tracking-widest font-bold mb-1">Last Name</label>
-                        <input type="text" id="link-student-last-name" placeholder="Last Name" required class="w-full bg-slate-900/80 border border-slate-700 rounded p-2 text-xs text-white focus:outline-none focus:border-blue-500 font-semibold">
-                    </div>
-                </div>
-                <div>
-                    <label class="block text-[9px] text-slate-400 uppercase tracking-widest font-bold mb-1">Guild / Section</label>
-                    <input type="text" id="link-student-section" placeholder="e.g. Guild-A" required class="w-full bg-slate-900/80 border border-slate-700 rounded p-2 text-xs text-white focus:outline-none focus:border-blue-500 font-semibold">
-                </div>
-
-                <div id="link-feedback-alert" class="hidden p-2 rounded text-[10px] text-center border font-semibold"></div>
-
-                <button type="submit" class="w-full bg-blue-700 hover:bg-blue-600 text-white font-bold py-2.5 rounded text-xs uppercase tracking-wider transition-all">
-                    Verify & Submit Request
-                </button>
-            </form>
+  <!-- MODAL: Link Another Learner -->
+  <div id="link-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="link-modal-title">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h2 id="link-modal-title">Add another learner</h2>
+        <button type="button" class="btn-icon" data-close="link-modal" aria-label="Close">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <form id="link-form" class="stack" novalidate>
+        <p style="margin:0;font-size:0.84rem;color:var(--ink-muted);">You can link up to 3 learners to one parent account.</p>
+        <div id="link-alert" class="callout hidden" role="alert"></div>
+        <div class="form-grid">
+          <div class="field">
+            <label for="link-sfn">Learner first name</label>
+            <input id="link-sfn" type="text" placeholder="First name" required>
+          </div>
+          <div class="field">
+            <label for="link-sln">Learner last name</label>
+            <input id="link-sln" type="text" placeholder="Last name" required>
+          </div>
         </div>
+        <div class="field">
+          <label for="link-sec">Section</label>
+          <input id="link-sec" type="text" placeholder="Example: STE-9A" required>
+        </div>
+        <div class="field">
+          <label for="link-pin">Confirm your passcode / PIN</label>
+          <input id="link-pin" type="password" autocomplete="current-password" placeholder="Your Periscope PIN" required>
+        </div>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-secondary" data-close="link-modal">Cancel</button>
+          <button type="submit" class="btn btn-primary">Find learner</button>
+        </div>
+      </form>
     </div>
+  </div>
 
-    <!-- SCRIPT LOGIC -->
-    <script>
-        // API Endpoint (Same spreadsheet web app)
-        const API_URL = "https://script.google.com/macros/s/AKfycbzQdUyA_FqRW_m7I3HOy3Wuf09T_2tv5DSy-52pRElZlfSpXHnpSIiyoD84fXlQm76_/exec";
-        
-        // CORS proxy fallback list for robust connections
-        const PROXIES = ["https://corsproxy.io/?", "https://api.allorigins.win/raw?url="];
+  <!-- MODAL: iOS Install Help -->
+  <div id="ios-install-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="ios-install-title">
+    <div class="modal-card stack">
+      <div class="modal-head" style="margin-bottom:0;">
+        <h2 id="ios-install-title">Install on iPhone or iPad</h2>
+        <button type="button" class="btn-icon" data-close="ios-install-modal" aria-label="Close">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <ol style="margin:0;padding-left:20px;font-size:0.88rem;color:var(--ink-muted);display:flex;flex-direction:column;gap:6px;">
+        <li>Open this page in <strong>Safari</strong>.</li>
+        <li>Tap the <strong>Share</strong> icon in the toolbar.</li>
+        <li>Choose <strong>Add to Home Screen</strong>, then tap <strong>Add</strong>.</li>
+      </ol>
+      <button type="button" class="btn btn-primary btn-block" data-close="ios-install-modal">Done</button>
+    </div>
+  </div>
 
-        // Global State
-        let systemData = { hunters: {}, quests: [], settings: {}, logs: [], parentPairs: [] };
-        let activeParent = { firstName: '', lastName: '' };
-        let activeLearners = []; // Approved paired hunters
-        let activeLearnerIndex = 0;
-        let activeQuestTab = 'active'; // 'active' or 'completed'
-        let kswRadarChart = null;
-        
-        // Temporary state storage for pairing confirmation
-        let pendingPairingRequest = null;
+  <!-- Loading Overlay -->
+  <div id="loader-overlay" class="loader-overlay hidden" role="status" aria-live="polite">
+    <div class="loader-card">
+      <div class="spinner" aria-hidden="true"></div>
+      <span id="loader-text">Syncing latest report...</span>
+    </div>
+  </div>
 
-        // View elements
-        const els = {
-            loading: document.getElementById('loading-spinner'),
-            loadingMsg: document.getElementById('loading-message'),
-            auth: document.getElementById('auth-container'),
-            pending: document.getElementById('pending-container'),
-            dashboard: document.getElementById('dashboard-container'),
-            logoutContainer: document.getElementById('logout-btn-container'),
-            
-            // Login Forms
-            loginForm: document.getElementById('login-form'),
-            registerForm: document.getElementById('register-form'),
-            authTabLogin: document.getElementById('auth-tab-login'),
-            authTabRegister: document.getElementById('auth-tab-register'),
-            feedbackAlert: document.getElementById('feedback-alert'),
+  <!-- Toast -->
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-            // Dashboard
-            selector: document.getElementById('learner-selector'),
-            avatar: document.getElementById('learner-avatar'),
-            name: document.getElementById('learner-name'),
-            rank: document.getElementById('learner-rank'),
-            section: document.getElementById('learner-section'),
-            job: document.getElementById('learner-job'),
-            linkAnother: document.getElementById('link-another-container'),
-            
-            // Absence
-            absenceList: document.getElementById('absence-list'),
-            absenceBadge: document.getElementById('absence-count-badge'),
+  <script>
+    (function () {
+      'use strict';
 
-            // Quests
-            questWrapper: document.getElementById('quest-list-wrapper'),
-            questTabActive: document.getElementById('quest-tab-active'),
-            questTabCompleted: document.getElementById('quest-tab-completed'),
+      const API_URL = 'https://script.google.com/macros/s/AKfycbzQdUyA_FqRW_m7I3HOy3Wuf09T_2tv5DSy-52pRElZlfSpXHnpSIiyoD84fXlQm76_/exec';
+      const PROXIES = [
+        'https://corsproxy.io/?',
+        'https://api.allorigins.win/raw?url='
+      ];
 
-            // Confirmation modal
-            confirmModal: document.getElementById('confirm-learner-modal'),
-            confirmName: document.getElementById('confirm-learner-name'),
-            confirmRank: document.getElementById('confirm-learner-rank'),
-            confirmSection: document.getElementById('confirm-learner-section'),
-            confirmJob: document.getElementById('confirm-learner-job'),
-            confirmAvatar: document.getElementById('confirm-learner-avatar')
-        };
+      const STORAGE_KEYS = {
+        token: 'periscope_parent_token_v2',
+        parent: 'periscope_parent_info_v2',
+        snapshot: 'periscope_snapshot_v2',
+        activeLearner: 'periscope_active_learner_v2'
+      };
 
-        // Initialize App
-        window.addEventListener('load', () => {
-            const cachedFn = localStorage.getItem('periscope_parent_fn');
-            const cachedLn = localStorage.getItem('periscope_parent_ln');
-            
-            if (cachedFn && cachedLn) {
-                activeParent.firstName = cachedFn;
-                activeParent.lastName = cachedLn;
-                checkDatabaseStatus();
-            } else {
-                showView('auth');
+      const state = {
+        token: '',
+        parent: { firstName: '', lastName: '' },
+        dashboard: null,
+        activeLearnerIdx: 0,
+        activeTab: 'overview',
+        attFilter: 'ALL',
+        questTab: 'pending',
+        pendingRequest: null,
+        deferredInstallPrompt: null,
+        toastTimer: null
+      };
+
+      const $ = (id) => document.getElementById(id);
+
+      // Safe HTML escaping
+      function esc(val) {
+        return String(val == null ? '' : val)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+      }
+
+      function safePhotoUrl(url) {
+        const s = String(url || '').trim();
+        if (!s) return '';
+        if (/^https?:\/\//i.test(s) || /^data:image\/(png|jpeg|jpg|webp|gif);base64,/i.test(s)) {
+          return s;
+        }
+        return '';
+      }
+
+      function setAvatar(el, name, photoUrl) {
+        const letter = esc((String(name || 'L').trim().charAt(0) || 'L').toUpperCase());
+        const safe = safePhotoUrl(photoUrl);
+        if (safe) {
+          el.innerHTML = `<img src="${esc(safe)}" alt="${esc(name || 'Learner')}">`;
+          const img = el.querySelector('img');
+          if (img) {
+            img.addEventListener('error', () => { el.textContent = (String(name || 'L').trim().charAt(0) || 'L').toUpperCase(); }, { once: true });
+          }
+        } else {
+          el.textContent = (String(name || 'L').trim().charAt(0) || 'L').toUpperCase();
+        }
+      }
+
+      function showLoader(show, msg) {
+        if (msg) $('loader-text').textContent = msg;
+        $('loader-overlay').classList.toggle('hidden', !show);
+      }
+
+      function showToast(msg) {
+        const t = $('toast');
+        t.textContent = msg;
+        t.classList.remove('hidden');
+        clearTimeout(state.toastTimer);
+        state.toastTimer = setTimeout(() => t.classList.add('hidden'), 3200);
+      }
+
+      function showAlert(elId, msg, type) {
+        const el = $(elId);
+        el.className = 'callout';
+        if (!msg) { el.classList.add('hidden'); return; }
+        if (type === 'error') el.classList.add('callout-error');
+        else if (type === 'warn') el.classList.add('callout-warn');
+        else if (type === 'ok') el.classList.add('callout-ok');
+        else el.classList.add('callout-info');
+        el.textContent = msg;
+      }
+
+      function showBackendNotice(msg) {
+        if (!msg) {
+          $('backend-notice').classList.add('hidden');
+          return;
+        }
+        $('backend-notice-text').innerHTML = msg;
+        $('backend-notice').classList.remove('hidden');
+      }
+
+      function openModal(id) {
+        $(id).classList.remove('hidden');
+      }
+
+      function closeModal(id) {
+        $(id).classList.add('hidden');
+      }
+
+      function updateOnlineState() {
+        $('offline-banner').classList.toggle('hidden', navigator.onLine);
+      }
+
+      function formatDate(dateStr) {
+        if (!dateStr) return '--';
+        const d = /^\d{4}-\d{2}-\d{2}$/.test(dateStr)
+          ? new Date(dateStr + 'T12:00:00')
+          : new Date(dateStr);
+        if (isNaN(d.getTime())) return String(dateStr);
+        return d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
+      }
+
+      function formatSyncTime(iso) {
+        if (!iso) return '';
+        const d = new Date(iso);
+        if (isNaN(d.getTime())) return '';
+        return d.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+      }
+
+      function statusMeta(code) {
+        const c = String(code || 'P').toUpperCase();
+        if (c === 'A') return { label: 'Absent', pill: 'pill-danger' };
+        if (c === 'L') return { label: 'Late', pill: 'pill-warn' };
+        if (c === 'E') return { label: 'Excused', pill: 'pill-info' };
+        return { label: 'Present', pill: 'pill-ok' };
+      }
+
+      function catMeta(cat, weights) {
+        const w = weights || { ww: 0.2, pt: 0.5, ex: 0.3 };
+        const c = String(cat || 'SKILLS').toUpperCase();
+        if (c === 'SKILLS') return { key: 'pt', label: 'Performance task', tag: `PT ${Math.round(w.pt * 100)}%`, cls: 'badge-pt', rank: 1, weight: w.pt };
+        if (c === 'WISDOM') return { key: 'ex', label: 'Term exam', tag: `EX ${Math.round(w.ex * 100)}%`, cls: 'badge-ex', rank: 2, weight: w.ex };
+        if (c === 'KNOWLEDGE') return { key: 'ww', label: 'Written work', tag: `WW ${Math.round(w.ww * 100)}%`, cls: 'badge-ww', rank: 3, weight: w.ww };
+        return { key: 'side', label: 'Additional', tag: 'Extra', cls: 'badge-side', rank: 4, weight: 0 };
+      }
+
+      // Network helpers
+      async function apiPost(payload) {
+        const res = await fetch(API_URL, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify(payload)
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const text = await res.text();
+        try {
+          return JSON.parse(text);
+        } catch (e) {
+          throw new Error('Unexpected server response.');
+        }
+      }
+
+      async function apiGet(queryParams) {
+        const qs = new URLSearchParams(Object.assign({}, queryParams, { _t: String(Date.now()) })).toString();
+        const directUrl = `${API_URL}?${qs}`;
+        const targets = [
+          directUrl,
+          `${PROXIES[0]}${encodeURIComponent(directUrl)}`,
+          `${PROXIES[1]}${encodeURIComponent(directUrl)}`
+        ];
+        for (let i = 0; i < targets.length; i++) {
+          try {
+            const res = await fetch(targets[i], { cache: 'no-store' });
+            if (!res.ok) continue;
+            const raw = await res.json();
+            return raw && raw.contents ? JSON.parse(raw.contents) : raw;
+          } catch (e) {
+            // Try next target
+          }
+        }
+        throw new Error('Could not reach the server. Check your internet connection.');
+      }
+
+      function isMissingBackendPatch(resp) {
+        return !resp || typeof resp !== 'object' || !resp.status;
+      }
+
+      function showMissingPatchNotice() {
+        showBackendNotice(
+          '<strong>Backend update needed.</strong> The connected Google Apps Script deployment does not yet include the Periscope v2.6.0 endpoints. Ask the teacher to paste <code>backend/periscope_backend_patch.gs</code> and redeploy a new version.'
+        );
+      }
+
+      // View Routing
+      function showView(view) {
+        $('view-auth').classList.toggle('hidden', view !== 'auth');
+        $('view-pending').classList.toggle('hidden', view !== 'pending');
+        $('view-dashboard').classList.toggle('hidden', view !== 'dashboard');
+
+        const signedIn = view === 'pending' || view === 'dashboard';
+        $('signout-btn').classList.toggle('hidden', !signedIn);
+        $('refresh-btn').classList.toggle('hidden', !signedIn);
+        $('bottom-nav').classList.toggle('hidden', view !== 'dashboard');
+        $('desktop-nav').classList.toggle('hidden', view !== 'dashboard');
+        if (view === 'auth') {
+          $('header-sub').textContent = 'Parent Portal';
+        }
+      }
+
+      function setTab(tab) {
+        state.activeTab = tab;
+        ['overview', 'attendance', 'quests'].forEach((t) => {
+          $('tab-panel-' + t).classList.toggle('hidden', t !== tab);
+        });
+        document.querySelectorAll('[data-tab]').forEach((btn) => {
+          btn.setAttribute('aria-selected', String(btn.dataset.tab === tab));
+        });
+        window.scrollTo({ top: 0, behavior: 'auto' });
+      }
+
+      function switchAuthMode(mode) {
+        showAlert('auth-alert', '');
+        const isLogin = mode === 'login';
+        $('tab-login').setAttribute('aria-selected', String(isLogin));
+        $('tab-register').setAttribute('aria-selected', String(!isLogin));
+        $('login-form').classList.toggle('hidden', !isLogin);
+        $('register-form').classList.toggle('hidden', isLogin);
+      }
+
+      // Auth & Storage
+      function saveSession(token, parent) {
+        state.token = token;
+        state.parent = parent || state.parent;
+        localStorage.setItem(STORAGE_KEYS.token, token);
+        localStorage.setItem(STORAGE_KEYS.parent, JSON.stringify(state.parent));
+      }
+
+      function clearSession() {
+        state.token = '';
+        state.parent = { firstName: '', lastName: '' };
+        state.dashboard = null;
+        state.activeLearnerIdx = 0;
+        localStorage.removeItem(STORAGE_KEYS.token);
+        localStorage.removeItem(STORAGE_KEYS.parent);
+        localStorage.removeItem(STORAGE_KEYS.snapshot);
+        localStorage.removeItem(STORAGE_KEYS.activeLearner);
+      }
+
+      function saveSnapshot(data) {
+        try {
+          localStorage.setItem(STORAGE_KEYS.snapshot, JSON.stringify(data));
+        } catch (e) { /* storage full */ }
+      }
+
+      function loadSnapshot() {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEYS.snapshot);
+          return raw ? JSON.parse(raw) : null;
+        } catch (e) { return null; }
+      }
+
+      // Actions
+      async function handleLogin(e) {
+        e.preventDefault();
+        showAlert('auth-alert', '');
+        const firstName = $('login-fn').value.trim();
+        const lastName = $('login-ln').value.trim();
+        const pin = $('login-pin').value.trim();
+        if (!firstName || !lastName || !pin) {
+          showAlert('auth-alert', 'Enter your first name, last name, and passcode/PIN.', 'error');
+          return;
+        }
+
+        showLoader(true, 'Signing in...');
+        try {
+          const res = await apiPost({
+            op: 'parentLogin',
+            parentFirstName: firstName,
+            parentLastName: lastName,
+            pin: pin
+          });
+          if (isMissingBackendPatch(res) || (res.status === 'success' && !res.parentToken)) {
+            showLoader(false);
+            showMissingPatchNotice();
+            showAlert('auth-alert', 'This portal needs the Periscope v2.6.0 backend patch deployed before signing in.', 'warn');
+            return;
+          }
+          if (res.status !== 'success') {
+            showLoader(false);
+            showAlert('auth-alert', res.message || 'Unable to sign in. Check your name and PIN.', 'error');
+            return;
+          }
+          showBackendNotice('');
+          saveSession(res.parentToken, res.parent || { firstName, lastName });
+          $('login-pin').value = '';
+          await refreshDashboard(true);
+        } catch (err) {
+          showLoader(false);
+          showAlert('auth-alert', err.message || 'Connection failed. Try again.', 'error');
+        }
+      }
+
+      async function handleLookupSubmit(e, source) {
+        e.preventDefault();
+        const isModal = source === 'modal';
+        const alertId = isModal ? 'link-alert' : 'auth-alert';
+        showAlert(alertId, '');
+
+        const pFn = isModal ? state.parent.firstName : $('reg-pfn').value.trim();
+        const pLn = isModal ? state.parent.lastName : $('reg-pln').value.trim();
+        const pin = isModal ? $('link-pin').value.trim() : $('reg-pin').value.trim();
+        const sFn = isModal ? $('link-sfn').value.trim() : $('reg-sfn').value.trim();
+        const sLn = isModal ? $('link-sln').value.trim() : $('reg-sln').value.trim();
+        const sec = isModal ? $('link-sec').value.trim() : $('reg-sec').value.trim();
+
+        if (!pFn || !pLn) {
+          showAlert(alertId, 'Enter parent first and last name.', 'error');
+          return;
+        }
+        if (pin.length < 4 || pin.length > 32) {
+          showAlert(alertId, 'Use a passcode/PIN between 4 and 32 characters.', 'error');
+          return;
+        }
+        if (!sFn || !sLn || !sec) {
+          showAlert(alertId, 'Enter the learner first name, last name, and section.', 'error');
+          return;
+        }
+
+        showLoader(true, 'Looking up learner...');
+        try {
+          const res = await apiGet({
+            op: 'parentLookupLearner',
+            studentFirstName: sFn,
+            studentLastName: sLn,
+            studentSection: sec
+          });
+          showLoader(false);
+          if (isMissingBackendPatch(res)) {
+            showMissingPatchNotice();
+            showAlert(alertId, 'Backend update required before linking learners. See notice above.', 'warn');
+            return;
+          }
+          if (res.status !== 'success' || !res.learner) {
+            showAlert(alertId, res.message || 'No matching learner found.', 'error');
+            return;
+          }
+          showBackendNotice('');
+          state.pendingRequest = {
+            parentFirstName: pFn,
+            parentLastName: pLn,
+            pin: pin,
+            learner: res.learner
+          };
+          if (isModal) closeModal('link-modal');
+          setAvatar($('confirm-avatar'), res.learner.Name, res.learner.PhotoURL);
+          $('confirm-name').textContent = res.learner.Name;
+          $('confirm-section').textContent = res.learner.Section || sec;
+          openModal('confirm-modal');
+        } catch (err) {
+          showLoader(false);
+          showAlert(alertId, err.message || 'Connection failed. Try again.', 'error');
+        }
+      }
+
+      async function confirmPairingRequest() {
+        if (!state.pendingRequest) return;
+        const req = state.pendingRequest;
+        closeModal('confirm-modal');
+        showLoader(true, 'Sending request to teacher...');
+        try {
+          const res = await apiPost({
+            op: 'submitParentPairRequest',
+            parentFirstName: req.parentFirstName,
+            parentLastName: req.parentLastName,
+            pin: req.pin,
+            studentId: req.learner.ID,
+            studentFirstName: req.learner.Name.split(/\s+/).slice(0, -1).join(' '),
+            studentLastName: req.learner.Name.split(/\s+/).slice(-1)[0],
+            studentSection: req.learner.Section
+          });
+          state.pendingRequest = null;
+          if (isMissingBackendPatch(res) || (res.status === 'success' && !res.pairId)) {
+            showLoader(false);
+            showMissingPatchNotice();
+            showToast('Backend update needed before submitting requests.');
+            return;
+          }
+          if (res.status !== 'success') {
+            showLoader(false);
+            showAlert('auth-alert', res.message || 'Could not send request.', 'error');
+            showToast(res.message || 'Could not send request.');
+            return;
+          }
+          if (res.parentToken) {
+            saveSession(res.parentToken, { firstName: req.parentFirstName, lastName: req.parentLastName });
+          }
+          $('link-pin').value = '';
+          $('link-sfn').value = '';
+          $('link-sln').value = '';
+          $('link-sec').value = '';
+          showToast('Request sent for teacher approval.');
+          await refreshDashboard(true);
+        } catch (err) {
+          state.pendingRequest = null;
+          showLoader(false);
+          showToast(err.message || 'Connection failed.');
+        }
+      }
+
+      async function refreshDashboard(alreadyShowingLoader) {
+        if (!state.token) {
+          showView('auth');
+          return;
+        }
+        if (!alreadyShowingLoader) showLoader(true, 'Syncing latest report...');
+        try {
+          const res = await apiPost({ op: 'getParentDashboard', parentToken: state.token });
+          showLoader(false);
+
+          if (isMissingBackendPatch(res) || (res.status === 'success' && !Array.isArray(res.learners))) {
+            showMissingPatchNotice();
+            const snap = loadSnapshot();
+            if (snap) {
+              state.dashboard = snap;
+              renderDashboard();
             }
+            return;
+          }
+
+          if (res.status === 'auth_required' || res.status === 'no_pairs') {
+            clearSession();
+            showView('auth');
+            showAlert('auth-alert', res.message || 'Please sign in again.', 'warn');
+            return;
+          }
+
+          if (res.status !== 'success') {
+            showToast(res.message || 'Could not refresh report.');
+            return;
+          }
+
+          showBackendNotice('');
+          state.dashboard = res;
+          if (res.parent) {
+            state.parent = res.parent;
+            localStorage.setItem(STORAGE_KEYS.parent, JSON.stringify(res.parent));
+          }
+          saveSnapshot(res);
+          renderDashboard();
+        } catch (err) {
+          showLoader(false);
+          const snap = loadSnapshot();
+          if (snap) {
+            state.dashboard = snap;
+            renderDashboard();
+            showToast('Offline — showing last saved report.');
+          } else {
+            showToast(err.message || 'Could not reach server.');
+          }
+        }
+      }
+
+      async function handleSignOut() {
+        const tk = state.token;
+        clearSession();
+        showBackendNotice('');
+        showView('auth');
+        if (tk && navigator.onLine) {
+          try { await apiPost({ op: 'logoutParent', parentToken: tk }); } catch (e) {}
+        }
+        showToast('Signed out.');
+      }
+
+      // Rendering
+      function renderDashboard() {
+        const d = state.dashboard;
+        if (!d) return;
+        const learners = d.learners || [];
+        const pairs = d.pairs || [];
+        const settings = d.settings || {};
+
+        $('header-sub').textContent = state.parent.firstName
+          ? `${state.parent.firstName} ${state.parent.lastName}`.trim()
+          : 'Parent Portal';
+
+        if (learners.length === 0) {
+          renderPendingView(pairs);
+          showView('pending');
+          return;
+        }
+
+        // Restore previously selected learner if still present
+        const savedId = localStorage.getItem(STORAGE_KEYS.activeLearner);
+        if (savedId) {
+          const found = learners.findIndex((l) => String(l.ID) === savedId);
+          if (found >= 0) state.activeLearnerIdx = found;
+        }
+        if (state.activeLearnerIdx >= learners.length) state.activeLearnerIdx = 0;
+
+        const learner = learners[state.activeLearnerIdx];
+        $('season-label').textContent = settings.seasonLabel || `Term ${settings.activeTerm || '1'}`;
+
+        setAvatar($('learner-avatar'), learner.Name, learner.PhotoURL);
+        $('learner-name').textContent = learner.Name;
+        $('learner-section').textContent = learner.Section || 'Section';
+
+        // Switcher pills
+        const pillsEl = $('learner-pills');
+        if (learners.length > 1) {
+          pillsEl.classList.remove('hidden');
+          pillsEl.innerHTML = learners.map((l, i) => `
+            <button type="button" class="pill pill-btn" data-learner-idx="${i}" aria-pressed="${i === state.activeLearnerIdx}">
+              ${esc(l.Name)}
+            </button>
+          `).join('');
+        } else {
+          pillsEl.classList.add('hidden');
+          pillsEl.innerHTML = '';
+        }
+
+        // Hide "Add learner" once 3 non-declined links exist
+        const usedLinks = pairs.filter((p) => p.status !== 'DECLINED').length;
+        $('link-another-btn').classList.toggle('hidden', usedLinks >= 3);
+
+        // Extra pending/declined notices
+        const extraPairs = pairs.filter((p) => p.status !== 'APPROVED');
+        const extraBox = $('extra-pairs-box');
+        if (extraPairs.length > 0) {
+          extraBox.classList.remove('hidden');
+          extraBox.innerHTML = extraPairs.map((p) => {
+            const label = p.status === 'PENDING' ? 'Pending approval' : 'Declined';
+            return `<div><strong>${esc(p.studentName || 'Learner')}</strong> (${esc(p.studentSection)}): ${label}${p.note ? ' — ' + esc(p.note) : ''}</div>`;
+          }).join('');
+        } else {
+          extraBox.classList.add('hidden');
+          extraBox.innerHTML = '';
+        }
+
+        // Consecutive absence alert
+        const threshold = Number(settings.consecAbsThreshold || 3);
+        const absStreak = Number(learner.absStreak || 0);
+        const absBanner = $('absence-alert-banner');
+        if (absStreak > 0) {
+          absBanner.classList.remove('hidden');
+          if (absStreak >= threshold) {
+            $('absence-alert-text').innerHTML = `<strong>${absStreak} consecutive absences recorded.</strong> Please reach out to the adviser if your learner needs support or an excuse note.`;
+          } else {
+            $('absence-alert-text').innerHTML = `<strong>${absStreak} recent absence${absStreak === 1 ? '' : 's'} in a row.</strong> Let the teacher know if this was excused.`;
+          }
+        } else {
+          absBanner.classList.add('hidden');
+        }
+
+        // Teacher comment
+        const tPanel = $('teacher-note-panel');
+        if (learner.TeacherComment) {
+          tPanel.classList.remove('hidden');
+          $('teacher-note-text').textContent = learner.TeacherComment;
+        } else {
+          tPanel.classList.add('hidden');
+        }
+
+        // Compute attendance stats
+        const att = learner.attendanceSummary || computeAttSummary(learner.attendance || [], settings.activeTerm);
+        const attended = att.P + att.L + att.E;
+        const rate = att.total > 0 ? Math.round((attended / att.total) * 100) : null;
+        const rateText = rate === null ? 'No records yet' : `${rate}%`;
+
+        $('ov-count-p').textContent = att.P;
+        $('ov-count-l').textContent = att.L;
+        $('ov-count-e').textContent = att.E;
+        $('ov-count-a').textContent = att.A;
+        $('ov-att-rate').textContent = rate === null ? 'No data' : `${rate}%`;
+        $('ov-att-rate').className = 'pill tabular ' + (rate === null ? '' : (rate >= 90 ? 'pill-ok' : (rate >= 80 ? 'pill-warn' : 'pill-danger')));
+
+        $('att-count-p').textContent = att.P;
+        $('att-count-l').textContent = att.L;
+        $('att-count-e').textContent = att.E;
+        $('att-count-a').textContent = att.A;
+        $('att-rate-pill').textContent = rate === null ? 'No records yet' : `${rate}% attendance`;
+
+        renderRecentAttendance(learner);
+        renderAttendanceList(learner);
+        renderAcademicMatrix(learner, d.quests || [], settings);
+        renderQuests(learner, d.quests || [], settings);
+
+        const syncTxt = formatSyncTime(d.syncedAt);
+        $('last-synced-foot').textContent = syncTxt ? `Last updated ${syncTxt} • Periscope v2.0.0` : 'Periscope v2.0.0';
+
+        showView('dashboard');
+      }
+
+      function computeAttSummary(records, term) {
+        const s = { P: 0, A: 0, L: 0, E: 0, total: 0 };
+        records.forEach((r) => {
+          if (term && r.term && String(r.term) !== String(term)) return;
+          if (s[r.status] !== undefined) s[r.status]++;
+          s.total++;
+        });
+        return s;
+      }
+
+      function renderPendingView(pairs) {
+        const list = $('pending-list');
+        if (!pairs.length) {
+          list.innerHTML = `<div class="empty-state"><strong>No pairing requests found</strong>Tap "Link another" to request access to a learner.</div>`;
+          return;
+        }
+        list.innerHTML = pairs.map((p) => {
+          const badge = p.status === 'PENDING' ? 'pill-warn' : (p.status === 'APPROVED' ? 'pill-ok' : 'pill-danger');
+          const lbl = p.status === 'PENDING' ? 'Pending' : (p.status === 'APPROVED' ? 'Approved' : 'Declined');
+          return `
+            <div class="row-item">
+              <div class="row-main">
+                <div class="row-title">${esc(p.studentName || 'Learner')}</div>
+                <div class="row-sub">${esc(p.studentSection || '')}${p.createdAt ? ' · Sent ' + esc(formatDate(p.createdAt)) : ''}</div>
+                ${p.note ? `<div class="row-note">${esc(p.note)}</div>` : ''}
+              </div>
+              <span class="pill ${badge}">${lbl}</span>
+            </div>
+          `;
+        }).join('');
+      }
+
+      function renderRecentAttendance(learner) {
+        const host = $('ov-recent-att');
+        const recent = (learner.attendance || []).slice(0, 3);
+        if (recent.length === 0) {
+          host.innerHTML = `<div style="font-size:0.83rem;color:var(--ink-subtle);">No attendance entries logged for this term yet.</div>`;
+          return;
+        }
+        host.innerHTML = `<div class="row-list">` + recent.map((r) => {
+          const m = statusMeta(r.status);
+          return `
+            <div class="row-item" style="padding:9px 0;">
+              <div class="row-main">
+                <div class="row-title tabular">${esc(formatDate(r.date))}</div>
+                ${r.note ? `<div class="row-note">${esc(r.note)}</div>` : ''}
+              </div>
+              <span class="pill ${m.pill}">${m.label}</span>
+            </div>
+          `;
+        }).join('') + `</div>`;
+      }
+
+      function renderAttendanceList(learner) {
+        const host = $('att-list');
+        const all = learner.attendance || [];
+        const filtered = state.attFilter === 'ALL' ? all : all.filter((r) => r.status === state.attFilter);
+        if (filtered.length === 0) {
+          host.innerHTML = `<div class="empty-state"><strong>No matching entries</strong>${state.attFilter === 'ALL' ? 'Attendance logs will appear here once recorded by the teacher.' : 'Try switching the filter to All.'}</div>`;
+          return;
+        }
+        host.innerHTML = filtered.map((r) => {
+          const m = statusMeta(r.status);
+          return `
+            <div class="row-item">
+              <div class="row-main">
+                <div class="row-title tabular">${esc(formatDate(r.date))}</div>
+                <div class="row-sub">Term ${esc(r.term || '1')}</div>
+                ${r.note ? `<div class="row-note">${esc(r.note)}</div>` : ''}
+              </div>
+              <span class="pill ${m.pill}">${m.label}</span>
+            </div>
+          `;
+        }).join('');
+      }
+
+      function computeCategoryScores(learner, allQuests, weights) {
+        const w = weights || { ww: 0.2, pt: 0.5, ex: 0.3 };
+        const done = learner.completedQuests || [];
+        let wwEarned = 0, wwMax = 0, ptEarned = 0, ptMax = 0, exEarned = 0, exMax = 0;
+
+        done.forEach((cq) => {
+          const q = allQuests.find((item) => String(item.ID) === String(cq.quest_id));
+          if (!q) return;
+          const max = Number(q.TotalXP || 0);
+          const raw = Number(cq.raw_score !== undefined ? cq.raw_score : (cq.total_xp || cq.xp_awarded || 0));
+          if (max <= 0 || isNaN(raw)) return;
+          const cat = String(q.Category || 'SKILLS').toUpperCase();
+          if (cat === 'KNOWLEDGE') { wwEarned += raw; wwMax += max; }
+          else if (cat === 'WISDOM') { exEarned += raw; exMax += max; }
+          else if (cat === 'SKILLS') { ptEarned += raw; ptMax += max; }
         });
 
-        // UI Views Router
-        function showView(view) {
-            els.auth.classList.add('hidden');
-            els.pending.classList.add('hidden');
-            els.dashboard.classList.add('hidden');
-            els.logoutContainer.classList.add('hidden');
+        const ww = wwMax > 0 ? Math.min(100, (wwEarned / wwMax) * 100) : null;
+        const pt = ptMax > 0 ? Math.min(100, (ptEarned / ptMax) * 100) : null;
+        const ex = exMax > 0 ? Math.min(100, (exEarned / exMax) * 100) : null;
 
-            if (view === 'auth') {
-                els.auth.classList.remove('hidden');
-            } else if (view === 'pending') {
-                els.pending.classList.remove('hidden');
-                els.logoutContainer.classList.remove('hidden');
-            } else if (view === 'dashboard') {
-                els.dashboard.classList.remove('hidden');
-                els.logoutContainer.classList.remove('hidden');
-            }
+        // Weighted academic estimate across scored categories (pure raw_score)
+        let wSum = 0, valSum = 0;
+        if (ww !== null) { wSum += w.ww; valSum += ww * w.ww; }
+        if (pt !== null) { wSum += w.pt; valSum += pt * w.pt; }
+        if (ex !== null) { wSum += w.ex; valSum += ex * w.ex; }
+        const overall = wSum > 0 ? valSum / wSum : null;
+
+        return { ww, pt, ex, overall, weights: w };
+      }
+
+      // Zero-dependency inline SVG triangular balance matrix
+      function renderAcademicMatrix(learner, allQuests, settings) {
+        const s = computeCategoryScores(learner, allQuests, settings.weights);
+        const cx = 135, cy = 128, R = 82;
+        const angles = [-Math.PI / 2, Math.PI / 6, (5 * Math.PI) / 6]; // Top (WW), Bottom-right (PT), Bottom-left (EX)
+        const ptAt = (idx, pct) => {
+          const r = (R * pct) / 100;
+          return [cx + r * Math.cos(angles[idx]), cy + r * Math.sin(angles[idx])];
+        };
+        const poly = (vals) => vals.map((v, i) => ptAt(i, v).map((n) => n.toFixed(1)).join(',')).join(' ');
+
+        const rings = [25, 50, 75, 100].map((p) =>
+          `<polygon points="${poly([p, p, p])}" fill="none" stroke="var(--grid-line)" stroke-width="1"/>`
+        ).join('');
+        const spokes = [0, 1, 2].map((i) => {
+          const [x, y] = ptAt(i, 100);
+          return `<line x1="${cx}" y1="${cy}" x2="${x.toFixed(1)}" y2="${y.toFixed(1)}" stroke="var(--grid-line)" stroke-width="1"/>`;
+        }).join('');
+
+        const dataVals = [s.ww || 0, s.pt || 0, s.ex || 0];
+        const dots = dataVals.map((v, i) => {
+          const [x, y] = ptAt(i, Math.max(4, v));
+          return `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="4" fill="var(--accent)" stroke="var(--surface)" stroke-width="2"/>`;
+        }).join('');
+
+        $('matrix-svg-host').innerHTML = `
+          <svg class="matrix-svg" viewBox="0 0 270 232" role="img" aria-label="Triangle matrix comparing written works, performance tasks, and term exam percentages">
+            ${rings}
+            ${spokes}
+            <polygon points="${poly(dataVals.map((v) => Math.max(4, v)))}" fill="var(--accent)" fill-opacity="0.18" stroke="var(--accent)" stroke-width="2" stroke-linejoin="round"/>
+            ${dots}
+            <text x="${cx}" y="26" text-anchor="middle" fill="var(--ink-muted)" font-size="11" font-weight="600">Written work</text>
+            <text x="234" y="196" text-anchor="end" fill="var(--ink-muted)" font-size="11" font-weight="600">Performance</text>
+            <text x="36" y="196" text-anchor="start" fill="var(--ink-muted)" font-size="11" font-weight="600">Term exam</text>
+          </svg>
+        `;
+
+        const rows = [
+          { name: 'Performance tasks', w: s.weights.pt, val: s.pt, cls: '' },
+          { name: 'Term exams', w: s.weights.ex, val: s.ex, cls: '' },
+          { name: 'Written works', w: s.weights.ww, val: s.ww, cls: '' }
+        ];
+        $('cat-rows').innerHTML = rows.map((r) => {
+          const pct = r.val === null ? 0 : Math.round(r.val);
+          const fillCls = r.val === null ? '' : (r.val >= 85 ? 'is-ok' : (r.val < 75 ? 'is-warn' : ''));
+          return `
+            <div>
+              <div class="cat-row-top">
+                <span class="cat-row-name">${esc(r.name)}<span class="cat-row-weight">${Math.round(r.w * 100)}%</span></span>
+                <span class="cat-row-val tabular">${r.val === null ? 'No scores' : pct + '%'}</span>
+              </div>
+              <div class="progress-track">
+                <div class="progress-fill ${fillCls}" style="width:${pct}%"></div>
+              </div>
+            </div>
+          `;
+        }).join('');
+
+        // Positive target bar
+        const fill = $('target-fill');
+        if (s.overall === null) {
+          $('target-title').textContent = 'Term progress';
+          $('target-score').textContent = 'No scores yet';
+          $('target-note').textContent = 'Scored activities for this term will appear here automatically.';
+          fill.style.width = '0%';
+          fill.className = 'progress-fill';
+        } else {
+          const rating = s.overall;
+          let target = 75, title = 'Passing goal: 75%', note = `Needs +${(75 - rating).toFixed(1)} pts to reach 75% — start with pending performance tasks.`, cls = 'is-warn';
+          if (rating >= 90) {
+            target = 100; title = 'With honors pace'; note = 'Strong balance across scored activities this term.'; cls = 'is-ok';
+          } else if (rating >= 85) {
+            target = 90; title = 'Next milestone: 90%'; note = `Only +${(90 - rating).toFixed(1)} pts from the 90% milestone.`; cls = 'is-ok';
+          } else if (rating >= 75) {
+            target = 85; title = 'Next milestone: 85%'; note = `Only +${(85 - rating).toFixed(1)} pts from the 85% milestone.`; cls = '';
+          }
+          $('target-title').textContent = title;
+          $('target-score').textContent = `${rating.toFixed(1)}% / ${target}%`;
+          $('target-note').textContent = note;
+          fill.style.width = `${Math.max(4, Math.min(100, Math.round((rating / target) * 100)))}%`;
+          fill.className = `progress-fill ${cls}`;
+        }
+      }
+
+      function renderQuests(learner, allQuests, settings) {
+        const sec = String(learner.Section || '').trim().toLowerCase();
+        const activeTerm = String(settings.activeTerm || '1').trim();
+        const doneIds = new Set((learner.completedQuests || []).map((c) => String(c.quest_id)));
+
+        const relevant = allQuests.filter((q) => {
+          const g = String(q.AssignedGuild || 'ALL').trim().toLowerCase();
+          if (g && g !== 'all' && g !== sec) return false;
+          const qTerm = String(q.Term || '1').trim();
+          return qTerm === activeTerm || Boolean(q.Repeatable);
+        });
+
+        const sortedPending = relevant
+          .filter((q) => !doneIds.has(String(q.ID)))
+          .sort((a, b) => catMeta(a.Category, settings.weights).rank - catMeta(b.Category, settings.weights).rank);
+
+        const sortedDone = relevant
+          .filter((q) => doneIds.has(String(q.ID)))
+          .sort((a, b) => catMeta(a.Category, settings.weights).rank - catMeta(b.Category, settings.weights).rank);
+
+        $('ov-pending-badge').textContent = `${sortedPending.length} pending`;
+        $('ov-pending-badge').className = `pill tabular ${sortedPending.length > 0 ? 'pill-warn' : 'pill-ok'}`;
+        $('quest-summary-meta').textContent = `${sortedDone.length} of ${relevant.length} done`;
+
+        // Overview preview (top 3 highest-weight missing)
+        const ovHost = $('ov-pending-list');
+        if (sortedPending.length === 0) {
+          ovHost.innerHTML = `<div style="font-size:0.84rem;color:var(--ok);font-weight:600;padding:4px 0;">All current term activities are turned in.</div>`;
+        } else {
+          ovHost.innerHTML = `<div class="row-list">` + sortedPending.slice(0, 3).map((q) => {
+            const cm = catMeta(q.Category, settings.weights);
+            return `
+              <div class="row-item" style="padding:10px 0;">
+                <div class="row-main">
+                  <div class="row-title">${esc(q.Title)}</div>
+                </div>
+                <div class="quest-badges">
+                  ${q.Repeatable ? '<span class="badge badge-ongoing">Ongoing</span>' : ''}
+                  <span class="badge ${cm.cls}">${esc(cm.tag)}</span>
+                </div>
+              </div>
+            `;
+          }).join('') + `</div>`;
         }
 
-        // Toggle Auth View (Login / Register)
-        function toggleAuthMode(mode) {
-            els.feedbackAlert.classList.add('hidden');
-            if (mode === 'login') {
-                els.loginForm.classList.remove('hidden');
-                els.registerForm.classList.add('hidden');
-                els.authTabLogin.className = "flex-1 text-center font-bold text-sm tracking-wider uppercase text-blue-400 border-b-2 border-blue-500 pb-2 transition-all";
-                els.authTabRegister.className = "flex-1 text-center font-bold text-sm tracking-wider uppercase text-slate-400 pb-2 transition-all";
-            } else {
-                els.loginForm.className = "space-y-4 hidden";
-                els.registerForm.classList.remove('hidden');
-                els.authTabLogin.className = "flex-1 text-center font-bold text-sm tracking-wider uppercase text-slate-400 pb-2 transition-all";
-                els.authTabRegister.className = "flex-1 text-center font-bold text-sm tracking-wider uppercase text-blue-400 border-b-2 border-blue-500 pb-2 transition-all";
-            }
+        // Full Activities tab
+        const list = state.questTab === 'pending' ? sortedPending : sortedDone;
+        $('qtab-pending').textContent = `Pending (${sortedPending.length})`;
+        $('qtab-completed').textContent = `Completed (${sortedDone.length})`;
+
+        const host = $('quest-list');
+        if (list.length === 0) {
+          host.innerHTML = `<div class="empty-state"><strong>${state.questTab === 'pending' ? 'All caught up' : 'No completed activities yet'}</strong>${state.questTab === 'pending' ? 'There are no pending activities for this term.' : 'Completed work will appear here once recorded by the teacher.'}</div>`;
+          return;
         }
 
-        // Handle Login Submission
-        async function handleLoginSubmit(event) {
-            event.preventDefault();
-            const fn = document.getElementById('login-parent-first-name').value.trim();
-            const ln = document.getElementById('login-parent-last-name').value.trim();
-            
-            showLoader(true, "Synchronizing System Database...");
-            const success = await loadSystemData();
-            showLoader(false);
+        host.innerHTML = list.map((q) => {
+          const cm = catMeta(q.Category, settings.weights);
+          const criteria = Array.isArray(q.criteria) ? q.criteria : [];
+          return `
+            <div class="quest-item">
+              <div class="quest-top">
+                <h3 class="quest-title">${esc(q.Title)}</h3>
+                <div class="quest-badges">
+                  ${q.Repeatable ? '<span class="badge badge-ongoing">Ongoing</span>' : ''}
+                  <span class="badge ${cm.cls}">${esc(cm.tag)}</span>
+                </div>
+              </div>
+              ${criteria.length > 0 ? `<ul class="criteria-list">${criteria.map((c) => `<li>${esc(c)}</li>`).join('')}</ul>` : ''}
+            </div>
+          `;
+        }).join('');
+      }
 
-            if (!success) {
-                showFeedback("Error connecting to server. Please check connection.", "error");
-                return;
-            }
+      // PWA Install & Service Worker
+      function isIosSafari() {
+        const ua = navigator.userAgent || '';
+        const isIos = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+        const isStandalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+        return isIos && !isStandalone;
+      }
 
-            // Verify pairing status
-            const pairs = systemData.parentPairs || [];
-            const myPairs = pairs.filter(p => 
-                p.ParentFirstName.trim().toLowerCase() === fn.toLowerCase() &&
-                p.ParentLastName.trim().toLowerCase() === ln.toLowerCase()
-            );
+      function setupPwa() {
+        const installBtn = $('install-btn');
+        const isStandalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
 
-            if (myPairs.length === 0) {
-                showFeedback("No pairing request found. Please register and request linking to a Learner first.", "error");
-                return;
-            }
-
-            const approved = myPairs.filter(p => p.Status === 'APPROVED');
-            const pending = myPairs.filter(p => p.Status === 'PENDING');
-
-            // Save parent info in memory
-            activeParent.firstName = fn;
-            activeParent.lastName = ln;
-
-            if (approved.length > 0) {
-                localStorage.setItem('periscope_parent_fn', fn);
-                localStorage.setItem('periscope_parent_ln', ln);
-                setupDashboard(approved);
-            } else if (pending.length > 0) {
-                showView('pending');
-            } else {
-                showFeedback("Your pairing request was declined. Please register again.", "error");
-            }
+        if (!isStandalone && isIosSafari()) {
+          installBtn.classList.remove('hidden');
         }
 
-        // Handle Register Submission (Validates and triggers confirmation dialog)
-        async function handleRegisterSubmit(event) {
-            event.preventDefault();
-            const parentFn = document.getElementById('reg-parent-first-name').value.trim();
-            const parentLn = document.getElementById('reg-parent-last-name').value.trim();
-            const studentFn = document.getElementById('reg-student-first-name').value.trim();
-            const studentLn = document.getElementById('reg-student-last-name').value.trim();
-            const studentSec = document.getElementById('reg-student-section').value.trim();
+        window.addEventListener('beforeinstallprompt', (e) => {
+          e.preventDefault();
+          state.deferredInstallPrompt = e;
+          installBtn.classList.remove('hidden');
+        });
 
-            showLoader(true, "Locating Learner in database...");
-            const success = await loadSystemData();
-            showLoader(false);
+        window.addEventListener('appinstalled', () => {
+          state.deferredInstallPrompt = null;
+          installBtn.classList.add('hidden');
+          showToast('Periscope installed on your device.');
+        });
 
-            if (!success) {
-                showFeedback("Connection failed. Could not verify Learner information.", "error");
-                return;
+        installBtn.addEventListener('click', async () => {
+          if (state.deferredInstallPrompt) {
+            state.deferredInstallPrompt.prompt();
+            await state.deferredInstallPrompt.userChoice;
+            state.deferredInstallPrompt = null;
+          } else if (isIosSafari()) {
+            openModal('ios-install-modal');
+          }
+        });
+
+        if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
+          const hadController = Boolean(navigator.serviceWorker.controller);
+          let reloaded = false;
+          navigator.serviceWorker.addEventListener('controllerchange', () => {
+            if (hadController && !reloaded) {
+              reloaded = true;
+              window.location.reload();
             }
-
-            // Search local database copy to check if student exists
-            const matchedHunter = findLocalHunter(studentLn, studentFn, studentSec);
-            if (!matchedHunter) {
-                showFeedback(`Learner not found: No matching Learner with name "${studentFn} ${studentLn}" was found in section "${studentSec}".`, "error");
-                return;
-            }
-
-            // Check if parent has already linked 3 student Learners
-            const pairs = systemData.parentPairs || [];
-            const parentPairsCount = pairs.filter(p => 
-                p.ParentFirstName.trim().toLowerCase() === parentFn.toLowerCase() &&
-                p.ParentLastName.trim().toLowerCase() === parentLn.toLowerCase() &&
-                p.Status !== 'DECLINED'
-            ).length;
-
-            if (parentPairsCount >= 3) {
-                showFeedback("Limit reached: A parent can register a maximum of 3 Learners.", "error");
-                return;
-            }
-
-            // Split and normalize hunter name from database
-            const nameParts = matchedHunter.Name.split(/\s+/);
-            const matchedLastName = nameParts.length > 1 ? nameParts[nameParts.length - 1] : nameParts[0];
-            const matchedFirstName = nameParts.length > 1 ? nameParts.slice(0, -1).join(" ") : "";
-
-            // Cache data in state for modal confirmation
-            pendingPairingRequest = {
-                parentFirstName: parentFn,
-                parentLastName: parentLn,
-                studentFirstName: matchedFirstName,
-                studentLastName: matchedLastName,
-                studentSection: matchedHunter.Section || matchedHunter.Guild || studentSec,
-                hunterObj: matchedHunter
-            };
-
-            // Open confirmation Modal with Learner Details
-            showConfirmLearnerModal(matchedHunter);
+          });
+          navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' })
+            .then((reg) => {
+              reg.update().catch(() => {});
+              document.addEventListener('visibilitychange', () => {
+                if (document.visibilityState === 'visible') reg.update().catch(() => {});
+              });
+            })
+            .catch(() => {});
         }
+      }
 
-        // Handle Linking another student (from dashboard)
-        async function handleLinkAnotherSubmit(event) {
-            event.preventDefault();
-            const studentFn = document.getElementById('link-student-first-name').value.trim();
-            const studentLn = document.getElementById('link-student-last-name').value.trim();
-            const studentSec = document.getElementById('link-student-section').value.trim();
+      // Bind Events
+      function bindEvents() {
+        $('tab-login').addEventListener('click', () => switchAuthMode('login'));
+        $('tab-register').addEventListener('click', () => switchAuthMode('register'));
+        $('login-form').addEventListener('submit', handleLogin);
+        $('register-form').addEventListener('submit', (e) => handleLookupSubmit(e, 'register'));
+        $('link-form').addEventListener('submit', (e) => handleLookupSubmit(e, 'modal'));
+        $('confirm-submit-btn').addEventListener('click', confirmPairingRequest);
 
-            showLoader(true, "Locating Learner in database...");
-            const success = await loadSystemData();
-            showLoader(false);
+        $('signout-btn').addEventListener('click', handleSignOut);
+        $('refresh-btn').addEventListener('click', () => refreshDashboard(false));
+        $('pending-refresh-btn').addEventListener('click', () => refreshDashboard(false));
+        $('link-another-btn').addEventListener('click', () => { showAlert('link-alert', ''); openModal('link-modal'); });
+        $('pending-link-btn').addEventListener('click', () => { showAlert('link-alert', ''); openModal('link-modal'); });
 
-            const linkAlert = document.getElementById('link-feedback-alert');
-            linkAlert.className = "hidden p-2 rounded text-[10px] text-center border font-semibold";
+        document.querySelectorAll('[data-close]').forEach((btn) => {
+          btn.addEventListener('click', () => closeModal(btn.dataset.close));
+        });
+        document.querySelectorAll('.modal-backdrop').forEach((bd) => {
+          bd.addEventListener('click', (e) => {
+            if (e.target === bd) bd.classList.add('hidden');
+          });
+        });
 
-            if (!success) {
-                linkAlert.classList.remove('hidden');
-                linkAlert.classList.add('bg-red-950/20', 'border-red-500/30', 'text-red-400');
-                linkAlert.textContent = "Connection failed. Could not retrieve system data.";
-                return;
-            }
+        document.querySelectorAll('[data-tab]').forEach((btn) => {
+          btn.addEventListener('click', () => setTab(btn.dataset.tab));
+        });
+        document.querySelectorAll('[data-goto-tab]').forEach((btn) => {
+          btn.addEventListener('click', () => setTab(btn.dataset.gotoTab));
+        });
 
-            const matchedHunter = findLocalHunter(studentLn, studentFn, studentSec);
-            if (!matchedHunter) {
-                linkAlert.classList.remove('hidden');
-                linkAlert.classList.add('bg-red-950/20', 'border-red-500/30', 'text-red-400');
-                linkAlert.textContent = `Learner not found in section "${studentSec}".`;
-                return;
-            }
-
-            // Check limits
-            const pairs = systemData.parentPairs || [];
-            const parentPairsCount = pairs.filter(p => 
-                p.ParentFirstName.trim().toLowerCase() === activeParent.firstName.toLowerCase() &&
-                p.ParentLastName.trim().toLowerCase() === activeParent.lastName.toLowerCase() &&
-                p.Status !== 'DECLINED'
-            ).length;
-
-            if (parentPairsCount >= 3) {
-                linkAlert.classList.remove('hidden');
-                linkAlert.classList.add('bg-red-950/20', 'border-red-500/30', 'text-red-400');
-                linkAlert.textContent = "A parent can register a maximum of 3 Learners.";
-                return;
-            }
-
-            // Close inputs modal and cache linking info
-            closeLinkAnotherModal();
-
-            // Split and normalize hunter name from database
-            const nameParts = matchedHunter.Name.split(/\s+/);
-            const matchedLastName = nameParts.length > 1 ? nameParts[nameParts.length - 1] : nameParts[0];
-            const matchedFirstName = nameParts.length > 1 ? nameParts.slice(0, -1).join(" ") : "";
-
-            pendingPairingRequest = {
-                parentFirstName: activeParent.firstName,
-                parentLastName: activeParent.lastName,
-                studentFirstName: matchedFirstName,
-                studentLastName: matchedLastName,
-                studentSection: matchedHunter.Section || matchedHunter.Guild || studentSec,
-                hunterObj: matchedHunter
-            };
-
-            // Show confirm learner details
-            showConfirmLearnerModal(matchedHunter);
-        }
-
-        // Find hunter in systemData structure using smart case-insensitive token matching
-        function findLocalHunter(lastName, firstName, section) {
-            const cleanSection = section.trim().toLowerCase();
-            
-            // Find key in systemData.hunters case-insensitively
-            let matchedSectionKey = Object.keys(systemData.hunters || {}).find(
-                key => key.trim().toLowerCase() === cleanSection
-            );
-            
-            const sectionHunters = matchedSectionKey ? systemData.hunters[matchedSectionKey] : [];
-            if (sectionHunters.length === 0) return null;
-
-            const searchQuery = (firstName.trim() + " " + lastName.trim());
-            
-            let bestHunter = null;
-            let bestScore = 0;
-
-            sectionHunters.forEach(h => {
-                const score = getMatchScore(h.Name || "", searchQuery);
-                if (score > bestScore) {
-                    bestScore = score;
-                    bestHunter = h;
-                }
+        document.querySelectorAll('[data-att-filter]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            state.attFilter = btn.dataset.attFilter;
+            document.querySelectorAll('[data-att-filter]').forEach((b) => {
+              b.setAttribute('aria-pressed', String(b.dataset.attFilter === state.attFilter));
             });
+            const learner = state.dashboard && state.dashboard.learners && state.dashboard.learners[state.activeLearnerIdx];
+            if (learner) renderAttendanceList(learner);
+          });
+        });
 
-            return bestScore >= 0.4 ? bestHunter : null;
+        $('qtab-pending').addEventListener('click', () => {
+          state.questTab = 'pending';
+          $('qtab-pending').setAttribute('aria-selected', 'true');
+          $('qtab-completed').setAttribute('aria-selected', 'false');
+          const learner = state.dashboard && state.dashboard.learners && state.dashboard.learners[state.activeLearnerIdx];
+          if (learner) renderQuests(learner, state.dashboard.quests || [], state.dashboard.settings || {});
+        });
+        $('qtab-completed').addEventListener('click', () => {
+          state.questTab = 'completed';
+          $('qtab-pending').setAttribute('aria-selected', 'false');
+          $('qtab-completed').setAttribute('aria-selected', 'true');
+          const learner = state.dashboard && state.dashboard.learners && state.dashboard.learners[state.activeLearnerIdx];
+          if (learner) renderQuests(learner, state.dashboard.quests || [], state.dashboard.settings || {});
+        });
+
+        $('learner-pills').addEventListener('click', (e) => {
+          const btn = e.target.closest('[data-learner-idx]');
+          if (!btn || !state.dashboard) return;
+          state.activeLearnerIdx = Number(btn.dataset.learnerIdx) || 0;
+          const learner = state.dashboard.learners[state.activeLearnerIdx];
+          if (learner) localStorage.setItem(STORAGE_KEYS.activeLearner, String(learner.ID));
+          renderDashboard();
+        });
+
+        window.addEventListener('online', () => {
+          updateOnlineState();
+          if (state.token) refreshDashboard(true);
+        });
+        window.addEventListener('offline', updateOnlineState);
+        document.addEventListener('keydown', (e) => {
+          if (e.key === 'Escape') {
+            document.querySelectorAll('.modal-backdrop:not(.hidden)').forEach((m) => m.classList.add('hidden'));
+          }
+        });
+      }
+
+      // Boot
+      function init() {
+        updateOnlineState();
+        setupPwa();
+        bindEvents();
+
+        const savedToken = localStorage.getItem(STORAGE_KEYS.token);
+        const savedParent = localStorage.getItem(STORAGE_KEYS.parent);
+        if (savedParent) {
+          try { state.parent = JSON.parse(savedParent); } catch (e) {}
         }
 
-        function getCleanTokens(str) {
-            if (!str) return [];
-            return str.toLowerCase()
-                .replace(/[,.\-_]/g, ' ')
-                .split(/\s+/)
-                .filter(t => t.length > 0);
+        if (savedToken) {
+          state.token = savedToken;
+          const snap = loadSnapshot();
+          if (snap) {
+            state.dashboard = snap;
+            renderDashboard();
+            if (navigator.onLine) refreshDashboard(true);
+          } else {
+            refreshDashboard(false);
+          }
+        } else {
+          showView('auth');
         }
+      }
 
-        function getMatchScore(dbName, searchName) {
-            const dbTokens = getCleanTokens(dbName);
-            const searchTokens = getCleanTokens(searchName);
-            if (dbTokens.length === 0 || searchTokens.length === 0) return 0;
-            
-            let matches = 0;
-            searchTokens.forEach(st => {
-                if (dbTokens.includes(st)) {
-                    matches += 1.0;
-                } else {
-                    const subMatch = dbTokens.some(dt => dt.includes(st) || st.includes(dt));
-                    if (subMatch) {
-                        matches += 0.5;
-                    }
-                }
-            });
-            
-            return matches / searchTokens.length;
-        }
-
-        // Confirmation Modal Utilities
-        function showConfirmLearnerModal(hunter) {
-            els.confirmName.textContent = hunter.Name;
-            els.confirmRank.textContent = `${hunter.Rank}-RANK`;
-            els.confirmSection.textContent = hunter.Section || hunter.Guild;
-            els.confirmJob.textContent = `Job: ${hunter.Job || 'Unassigned'}`;
-            
-            els.confirmAvatar.textContent = (hunter.Name || "L").charAt(0).toUpperCase();
-            if (hunter.PhotoURL) {
-                els.confirmAvatar.innerHTML = `<img src="${hunter.PhotoURL}" alt="${hunter.Name}" class="w-full h-full object-cover">`;
-            }
-
-            els.confirmModal.style.display = 'flex';
-        }
-
-        function cancelLearnerConfirm() {
-            els.confirmModal.style.display = 'none';
-            pendingPairingRequest = null;
-        }
-
-        // Confirmed registration linking submission
-        async function submitConfirmedPairingRequest() {
-            if (!pendingPairingRequest) return;
-            els.confirmModal.style.display = 'none';
-
-            showLoader(true, "Submitting pairing request to the teacher...");
-            try {
-                const response = await fetch(API_URL, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'text/plain;charset=utf-8' }, // Bypasses CORS Preflight OPTIONS
-                    body: JSON.stringify({
-                        op: 'submitParentPairRequest',
-                        parentFirstName: pendingPairingRequest.parentFirstName,
-                        parentLastName: pendingPairingRequest.parentLastName,
-                        studentFirstName: pendingPairingRequest.studentFirstName,
-                        studentLastName: pendingPairingRequest.studentLastName,
-                        studentSection: pendingPairingRequest.studentSection
-                    })
-                });
-                const res = await response.json();
-                showLoader(false);
-
-                if (res.status === 'success') {
-                    // Update cache state
-                    localStorage.setItem('periscope_parent_fn', pendingPairingRequest.parentFirstName);
-                    localStorage.setItem('periscope_parent_ln', pendingPairingRequest.parentLastName);
-                    activeParent.firstName = pendingPairingRequest.parentFirstName;
-                    activeParent.lastName = pendingPairingRequest.parentLastName;
-                    
-                    pendingPairingRequest = null;
-                    showView('pending');
-                } else {
-                    showFeedback(res.message || "Failed to submit request.", "error");
-                    pendingPairingRequest = null;
-                }
-            } catch (e) {
-                showLoader(false);
-                showFeedback("Connection failed: " + e.message, "error");
-                pendingPairingRequest = null;
-            }
-        }
-
-        // Fetch overall database state with fallback proxies to resolve CORS blocks
-        async function loadSystemData() {
-            const targets = [
-                `${API_URL}?op=getData&_t=${Date.now()}`, // Direct
-                `${PROXIES[0]}${encodeURIComponent(API_URL + '?op=getData')}&_t=${Date.now()}`, // Proxy 1 (corsproxy.io)
-                `${PROXIES[1]}${encodeURIComponent(API_URL + '?op=getData')}&_t=${Date.now()}`  // Proxy 2 (allorigins.win)
-            ];
-
-            for (let i = 0; i < targets.length; i++) {
-                try {
-                    const response = await fetch(targets[i]);
-                    if (!response.ok) throw new Error("Network response not ok");
-
-                    const contentType = response.headers.get("content-type");
-                    if (contentType && contentType.indexOf("application/json") === -1) {
-                        console.warn(`Attempt ${i + 1}: Received HTML instead of JSON.`);
-                        continue; // Try next fallback target
-                    }
-
-                    const data = await response.json();
-                    // Handle Proxy wrappers if used
-                    const finalData = (data.contents) ? JSON.parse(data.contents) : data;
-                    systemData = finalData;
-                    console.log(`Periscope: Synced successfully via ${i === 0 ? 'Direct connection' : 'CORS Proxy ' + i}`);
-                    return true;
-                } catch (e) {
-                    console.warn(`Connection attempt ${i + 1} failed:`, e);
-                }
-            }
-            console.error("All fetch paths failed.");
-            return false;
-        }
-
-        // Re-check database state for status refresh
-        async function checkDatabaseStatus() {
-            showLoader(true, "Refreshing sync details...");
-            const success = await loadSystemData();
-            showLoader(false);
-
-            if (!success) {
-                alert("Failed to connect to Google System database.");
-                return;
-            }
-
-            const pairs = systemData.parentPairs || [];
-            const myPairs = pairs.filter(p => 
-                p.ParentFirstName.trim().toLowerCase() === activeParent.firstName.toLowerCase() &&
-                p.ParentLastName.trim().toLowerCase() === activeParent.lastName.toLowerCase()
-            );
-
-            if (myPairs.length === 0) {
-                logoutParent();
-                return;
-            }
-
-            const approved = myPairs.filter(p => p.Status === 'APPROVED');
-            const pending = myPairs.filter(p => p.Status === 'PENDING');
-
-            if (approved.length > 0) {
-                setupDashboard(approved);
-            } else if (pending.length > 0) {
-                showView('pending');
-            } else {
-                alert("Your linking request was declined by the teacher.");
-                logoutParent();
-            }
-        }
-
-        // UI Helpers
-        function showLoader(show, message = "Synchronizing System Data...") {
-            if (show) {
-                els.loadingMsg.textContent = message;
-                els.loading.classList.remove('hidden');
-            } else {
-                els.loading.classList.add('hidden');
-            }
-        }
-
-        function showFeedback(message, type) {
-            els.feedbackAlert.classList.remove('hidden', 'bg-red-950/20', 'border-red-500/30', 'text-red-400', 'bg-green-950/20', 'border-green-500/30', 'text-green-400');
-            if (type === 'error') {
-                els.feedbackAlert.classList.add('bg-red-950/20', 'border-red-500/30', 'text-red-400');
-            } else {
-                els.feedbackAlert.classList.add('bg-green-950/20', 'border-green-500/30', 'text-green-400');
-            }
-            els.feedbackAlert.textContent = message;
-        }
-
-        // Dashboard Setup
-        function setupDashboard(approvedPairs) {
-            activeLearners = [];
-            
-            // Map approved pairings to actual hunter objects from database using smart matching
-            approvedPairs.forEach(pair => {
-                const hunterObj = findLocalHunter(pair.StudentLastName, pair.StudentFirstName, pair.StudentSection);
-                if (hunterObj) {
-                    if (!activeLearners.some(al => al.ID === hunterObj.ID)) {
-                        activeLearners.push(hunterObj);
-                    }
-                }
-            });
-
-            if (activeLearners.length === 0) {
-                alert("Learner accounts could not be mapped. Please verify spelling with the teacher.");
-                logoutParent();
-                return;
-            }
-
-            // Populate selector dropdown
-            els.selector.innerHTML = activeLearners.map((learner, idx) => `
-                <option value="${idx}">${learner.Name}</option>
-            `).join('');
-
-            // Hide/Show linkage based on max 3 learners
-            const totalPairs = (systemData.parentPairs || []).filter(p => 
-                p.ParentFirstName.trim().toLowerCase() === activeParent.firstName.toLowerCase() &&
-                p.ParentLastName.trim().toLowerCase() === activeParent.lastName.toLowerCase() &&
-                p.Status !== 'DECLINED'
-            ).length;
-
-            if (totalPairs >= 3) {
-                els.linkAnother.classList.add('hidden');
-            } else {
-                els.linkAnother.classList.remove('hidden');
-            }
-
-            activeLearnerIndex = 0;
-            renderLearnerDashboard();
-            showView('dashboard');
-        }
-
-        // Render dashboard details for active index
-        function renderLearnerDashboard() {
-            const hunter = activeLearners[activeLearnerIndex];
-            if (!hunter) return;
-
-            // 1. Details
-            els.name.textContent = hunter.Name;
-            els.rank.textContent = `${hunter.Rank}-RANK`;
-            els.section.textContent = hunter.Section || hunter.Guild;
-            els.job.textContent = `Job: ${hunter.Job || 'Unassigned'}`;
-            
-            // Avatar (first letter or PhotoURL)
-            els.avatar.textContent = (hunter.Name || "L").charAt(0).toUpperCase();
-            if (hunter.PhotoURL) {
-                let imgUrl = hunter.PhotoURL;
-                els.avatar.innerHTML = `<img src="${imgUrl}" alt="${hunter.Name}" class="w-full h-full object-cover">`;
-            }
-
-            // 2. KSW Radar Chart
-            renderRadarChart(hunter);
-
-            // 3. Absence list
-            renderAbsences(hunter);
-
-            // 4. Quests List
-            renderQuests(hunter);
-        }
-
-        // Switch student
-        function switchLearner(index) {
-            activeLearnerIndex = parseInt(index);
-            renderLearnerDashboard();
-        }
-
-        // Quest category stats math helper
-        function getCategoryStats(hunter) {
-            let completedQuests = [];
-            if (typeof hunter.CompletedQuests === 'string') {
-                try { completedQuests = JSON.parse(hunter.CompletedQuests || '[]'); } catch(e){}
-            } else {
-                completedQuests = hunter.CompletedQuests || hunter.completed_quests || [];
-            }
-            
-            const allQuests = systemData.quests || [];
-            let kTotal = 0, kMax = 0, sTotal = 0, sMax = 0, wTotal = 0, wMax = 0;
-
-            completedQuests.forEach(cq => {
-                const quest = allQuests.find(q => q.ID === cq.quest_id);
-                if (!quest) return;
-
-                const category = quest.Category || 'SKILLS';
-                const earnedScore = Number(cq.xp_awarded || cq.total_xp || 0);
-                const maxScore = Number(quest.TotalXP || 0);
-
-                if (category === 'KNOWLEDGE') { kTotal += earnedScore; kMax += maxScore; }
-                else if (category === 'WISDOM') { wTotal += earnedScore; wMax += maxScore; }
-                else if (category !== 'SIDE') { sTotal += earnedScore; sMax += maxScore; }
-            });
-
-            return {
-                knowledge: kMax > 0 ? (kTotal / kMax) * 100 : 0,
-                skills: sMax > 0 ? (sTotal / sMax) * 100 : 0,
-                wisdom: wMax > 0 ? (wTotal / wMax) * 100 : 0
-            };
-        }
-
-        // Radar chart renderer using Chart.js
-        function renderRadarChart(hunter) {
-            const stats = getCategoryStats(hunter);
-            const ctx = document.getElementById('ksw-chart');
-
-            if (kswRadarChart) {
-                kswRadarChart.destroy();
-            }
-
-            if (!ctx) return;
-
-            kswRadarChart = new Chart(ctx, {
-                type: 'radar',
-                data: {
-                    labels: ['Written Works', 'Performance Task', 'Summative/Term Exam'],
-                    datasets: [{
-                        label: 'Learner Growth',
-                        data: [stats.knowledge, stats.skills, stats.wisdom],
-                        backgroundColor: 'rgba(59, 130, 246, 0.25)',
-                        borderColor: 'rgba(59, 130, 246, 0.85)',
-                        pointBackgroundColor: '#3b82f6',
-                        pointBorderColor: '#fff',
-                        pointHoverBackgroundColor: '#fff',
-                        pointHoverBorderColor: '#3b82f6',
-                        borderWidth: 2
-                    }]
-                },
-                options: {
-                    responsive: true,
-                    maintainAspectRatio: false,
-                    plugins: {
-                        legend: { display: false },
-                        tooltip: { enabled: false } // Disable tooltips to hide score numbers
-                    },
-                    scales: {
-                        r: {
-                            min: 0,
-                            max: 100,
-                            ticks: {
-                                display: false, // Hide numeric scale grids numbers
-                                backdropColor: 'transparent',
-                                count: 4
-                            },
-                            grid: { color: 'rgba(51, 65, 85, 0.5)' },
-                            angleLines: { color: 'rgba(51, 65, 85, 0.5)' },
-                            pointLabels: {
-                                color: '#94a3b8',
-                                font: {
-                                    size: 9,
-                                    weight: 'bold',
-                                    family: 'Inter'
-                                }
-                            }
-                        }
-                    }
-                }
-            });
-        }
-
-        // Render Absences
-        function renderAbsences(hunter) {
-            const logs = systemData.logs || [];
-            // filter for Absence actions matched to hunter.ID
-            const absenceLogs = logs.filter(l => l[2] === 'Absence' && String(l[1]) === String(hunter.ID));
-            
-            els.absenceBadge.textContent = `${absenceLogs.length} Logged`;
-
-            if (absenceLogs.length === 0) {
-                els.absenceList.innerHTML = `<p class="text-xs text-slate-500 italic py-2 text-center">No absences logged for this Learner.</p>`;
-                return;
-            }
-
-            els.absenceList.innerHTML = absenceLogs.map(l => {
-                const dateStr = new Date(l[0]).toLocaleDateString([], {
-                    year: 'numeric', month: 'short', day: 'numeric',
-                    hour: '2-digit', minute: '2-digit'
-                });
-                return `
-                    <div class="bg-slate-900/60 border border-red-500/10 p-2.5 rounded text-xs flex justify-between items-center animate-fade-in">
-                        <span class="font-semibold text-slate-300">Logged Absent</span>
-                        <span class="text-[10px] text-slate-500 font-mono">${dateStr}</span>
-                    </div>
-                `;
-            }).join('');
-        }
-
-        // Render Quests Completed vs Active
-        function renderQuests(hunter) {
-            let completedQuests = [];
-            if (typeof hunter.CompletedQuests === 'string') {
-                try { completedQuests = JSON.parse(hunter.CompletedQuests || '[]'); } catch(e){}
-            } else {
-                completedQuests = hunter.CompletedQuests || hunter.completed_quests || [];
-            }
-            
-            const allQuests = systemData.quests || [];
-            const activeLearnerGuild = hunter.Section || hunter.Guild;
-
-            // Filter quests assigned to Learner's guild or 'ALL'
-            const visibleQuests = allQuests.filter(q => 
-                !q.AssignedGuild || q.AssignedGuild === 'ALL' || q.AssignedGuild === activeLearnerGuild
-            );
-
-            let displayQuests = [];
-            if (activeQuestTab === 'active') {
-                displayQuests = visibleQuests.filter(q => !completedQuests.some(cq => cq.quest_id === q.ID));
-            } else {
-                displayQuests = visibleQuests.filter(q => completedQuests.some(cq => cq.quest_id === q.ID));
-            }
-
-            if (displayQuests.length === 0) {
-                els.questWrapper.innerHTML = `
-                    <p class="text-xs text-slate-500 italic py-12 text-center bg-slate-900/30 rounded border border-slate-800/50">
-                        No ${activeQuestTab} quests found.
-                    </p>
-                `;
-                return;
-            }
-
-            els.questWrapper.innerHTML = displayQuests.map(q => {
-                // Category Label re-labeled
-                let catLabel = 'Performance Task';
-                let catColor = 'text-red-400 bg-red-950/20 border-red-900/30';
-                
-                const cat = q.Category || 'SKILLS';
-                if (cat === 'KNOWLEDGE') {
-                    catLabel = 'Written Works';
-                    catColor = 'text-blue-400 bg-blue-950/20 border-blue-900/30';
-                } else if (cat === 'WISDOM') {
-                    catLabel = 'Summative/Term Exam';
-                    catColor = 'text-yellow-400 bg-yellow-950/20 border-yellow-900/30';
-                }
-
-                // Parse Rubrics to get description/criteria without points!
-                let rubricsList = [];
-                if (typeof q.Rubrics === 'string') {
-                    try { rubricsList = JSON.parse(q.Rubrics || '[]'); } catch(e){}
-                } else {
-                    rubricsList = q.Rubrics || [];
-                }
-
-                let descHtml = '';
-                if (rubricsList && rubricsList.length > 0) {
-                    descHtml = `<ul class="list-disc list-inside space-y-0.5 mt-1.5 pl-1 text-[11px] text-slate-400">` + 
-                        rubricsList.map(r => {
-                            const criterion = r.criterion || r.Criterion || r.description || r.Description || 'Criteria detail undefined';
-                            return `<li>${criterion}</li>`;
-                        }).join('') + `</ul>`;
-                } else {
-                    descHtml = `<p class="text-[11px] text-slate-500 italic mt-1.5">No instructions specified.</p>`;
-                }
-                
-                return `
-                    <div class="bg-slate-900/60 border border-slate-800/80 rounded-lg p-3.5 space-y-1.5 hover:border-slate-700/50 transition-all animate-fade-in">
-                        <div class="flex justify-between items-start gap-2">
-                            <h4 class="text-xs font-bold text-white tracking-wide">${q.Title}</h4>
-                            <span class="text-[8px] font-bold px-1.5 py-0.5 rounded border uppercase tracking-wider font-mono ${catColor}">${catLabel}</span>
-                        </div>
-                        ${descHtml}
-                    </div>
-                `;
-            }).join('');
-        }
-
-        // Toggle Quest Tabs
-        function switchQuestTab(tab) {
-            activeQuestTab = tab;
-            if (tab === 'active') {
-                els.questTabActive.className = "flex-1 text-center font-bold text-xs tracking-wider uppercase text-blue-400 border-b-2 border-blue-500 pb-2 transition-all";
-                els.questTabCompleted.className = "flex-1 text-center font-bold text-xs tracking-wider uppercase text-slate-400 pb-2 transition-all";
-            } else {
-                els.questTabActive.className = "flex-1 text-center font-bold text-xs tracking-wider uppercase text-slate-400 pb-2 transition-all";
-                els.questTabCompleted.className = "flex-1 text-center font-bold text-xs tracking-wider uppercase text-blue-400 border-b-2 border-blue-500 pb-2 transition-all";
-            }
-            const hunter = activeLearners[activeLearnerIndex];
-            if (hunter) renderQuests(hunter);
-        }
-
-        // Show add link student modal
-        function showLinkAnotherForm() {
-            document.getElementById('link-modal').style.display = 'flex';
-        }
-
-        function closeLinkAnotherModal() {
-            document.getElementById('link-modal').style.display = 'none';
-            document.getElementById('link-student-first-name').value = '';
-            document.getElementById('link-student-last-name').value = '';
-            document.getElementById('link-student-section').value = '';
-            document.getElementById('link-feedback-alert').className = "hidden p-2 rounded text-[10px] text-center border font-semibold";
-        }
-
-        // Logout
-        function logoutParent() {
-            localStorage.removeItem('periscope_parent_fn');
-            localStorage.removeItem('periscope_parent_ln');
-            activeParent = { firstName: '', lastName: '' };
-            activeLearners = [];
-            showView('auth');
-        }
-    </script>
+      init();
+    })();
+  </script>
 </body>
-
 </html>
